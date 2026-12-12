@@ -52,11 +52,20 @@
 
   function relatedCard(r) {
     const img = r.images[0];
-    return `<a class="pp-rel" href="/product/${esc(r.slug)}">
+    return `<a class="pp-rel${r.premium ? " is-premium" : ""}" href="/product/${esc(r.slug)}">
       <span class="pp-rel-img">${img ? `<img src="${esc(img)}" alt="" loading="lazy" />` : ""}</span>
+      ${window.ArambhikaTier.badge(r.premium)}
       <span class="pp-rel-name">${esc(r.name)}</span>
       <span class="pp-rel-price">${r.price ? `${money(r.price)} <small>/ ${esc(r.unit)}</small>` : ""}</span>
     </a>`;
+  }
+
+  // a general-use item with a premium twin points to it, with the price difference when both use one unit
+  function upgradeBox() {
+    const u = P.upgrade;
+    if (!u) return "";
+    const extra = u.price && P.price && u.unit === P.unit && u.price > P.price ? `<small>${money(u.price - P.price)} more per ${esc(u.unit)}</small>` : "";
+    return `<a class="pp-upgrade" href="/product/${esc(u.slug)}"><b>&#9733; Premium version available</b><span>${esc(u.name)}${u.price ? ` at ${money(u.price)}` : ""}</span>${extra}</a>`;
   }
 
   // ---- page --------------------------------------------------------------------------------------
@@ -67,7 +76,7 @@
 
   root.innerHTML = `
     <nav class="pp-crumbs" aria-label="Breadcrumb"><a href="/">Store</a> &rsaquo; <a href="/?category=${encodeURIComponent(P.category)}#catalog">${esc(P.category)}</a> &rsaquo; <span>${esc(P.name)}</span></nav>
-    <div class="pp-grid">
+    <div class="pp-grid${P.premium ? " is-premium" : ""}">
       <div class="pp-gallery">
         <div class="pp-main-img">${imgs.length ? `<img id="ppImg" src="${esc(imgs[0])}" alt="${esc(P.name)}" /><button type="button" class="pp-zoom" id="ppZoom" aria-label="Zoom photo (full screen)" title="Zoom"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M11 8v6M8 11h6"/></svg></button>` : `<div class="pp-noimg">Photo coming soon</div>`}
           ${imgs.length > 1 ? `<button class="pp-nav pp-prev" type="button" aria-label="Previous photo">&lsaquo;</button><button class="pp-nav pp-next" type="button" aria-label="Next photo">&rsaquo;</button>` : ""}
@@ -77,10 +86,12 @@
       <div class="pp-info">
         <button type="button" class="wish-btn wish-lg" data-name="${esc(P.name)}" data-variant="${esc(P.variantId || "")}" aria-label="Save ${esc(P.name)} to favourites" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></button>
         <div class="pp-cat">${esc(P.category)}</div>
+        <div>${window.ArambhikaTier.badge(P.premium)}</div>
         <h1 class="pp-title">${esc(P.name)}</h1>
         ${P.sku ? `<div class="pp-sku">SKU ${esc(P.sku)}</div>` : ""}
         <div class="pp-price">${P.price ? `${money(P.price)} <small>per ${esc(P.unit)}</small>` : "Price on request"}</div>
         <div class="pp-note">Minimum order ${P.min} ${esc(P.unit)}. GST is added at checkout, and shown in your cart before you pay. Shipping is added in the final invoice.</div>
+        ${upgradeBox()}
         <div class="pp-tags">${tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div>
         <div class="pp-buy" id="ppBuy"></div>
         <div class="pp-assure">
@@ -98,6 +109,7 @@
     ${P.guides && P.guides.length ? `<section class="pp-sec"><details class="pp-fold"><summary>Guides about ${esc(P.name)} <span>(${P.guides.length})</span></summary><ul class="pp-guides">${P.guides.map((g) => `<li><a href="${esc(g.url)}">${esc(g.title)}</a></li>`).join("")}</ul></details></section>` : ""}
     ${P.faqs && P.faqs.length ? `<section class="pp-sec"><details class="pp-fold"><summary>FAQ about ${esc(P.name)} <span>(${P.faqs.length})</span></summary><div class="pp-faq">${P.faqs.map((f) => `<div class="pp-faq-item"><h3>${esc(f.q)}</h3><p>${esc(f.a)}</p></div>`).join("")}</div></details></section>` : ""}
     ${RELATED.length ? `<section class="pp-sec"><div class="pp-sec-head"><h2>More from ${esc(P.category)}</h2><a href="/?category=${encodeURIComponent(P.category)}#catalog">See all &rsaquo;</a></div><div class="pp-rel-grid">${RELATED.map(relatedCard).join("")}</div></section>` : ""}
+    ${P.picks && P.picks.length ? `<section class="pp-sec"><div class="pp-sec-head"><h2>Premium picks</h2><a href="/?tier=premium#catalog">All premium &rsaquo;</a></div><div class="pp-rel-grid">${P.picks.map(relatedCard).join("")}</div></section>` : ""}
     <div class="pp-sticky" id="ppSticky"></div>`;
 
   // ---- gallery ------------------------------------------------------------------------------------

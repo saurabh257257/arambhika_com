@@ -137,6 +137,8 @@ const scrollToProducts = () => {
 // The shop shows only the parent categories in the top row. Choosing one opens its sub-categories on a second line.
 // A category without a parent is its own tile.
 let currentGroup = ""; // the parent being browsed ("" = none)
+let currentTier = window.ArambhikaTier.readTier(window.location.search);
+let tierSwitch = null;
 const categoryGroup = new Map(); // category name -> the tile it sits under
 let groupInfo = new Map(); // tile name -> { name, image, own, children }
 // a smaller copy of a picture for round tiles and thumbnails (only our own picture addresses can be resized)
@@ -281,13 +283,18 @@ const filterCatalog = () => {
       (!currentGroup || card.dataset.group === currentGroup);
     const haystack = `${card.dataset.search || ""}`.toLowerCase();
     const matchesSearch = !currentSearchTerm || haystack.includes(currentSearchTerm);
-    card.style.display = matchesCategory && matchesSearch ? "" : "none";
+    const matchesTier = window.ArambhikaTier.matches(currentTier, card.dataset.tier);
+    card.style.display = matchesCategory && matchesSearch && matchesTier ? "" : "none";
   });
   // a category block with nothing left in it disappears too
   let shown = 0;
   catalogGrid.querySelectorAll(".cat-block").forEach((block) => {
-    const any = [...block.querySelectorAll(".prod-card")].some((c) => c.style.display !== "none");
+    const count = [...block.querySelectorAll(".prod-card")].filter((c) => c.style.display !== "none").length;
+    const any = count > 0;
     block.style.display = any ? "" : "none";
+    // the heading counts what is showing, so a grade filter or a search does not leave the old total there
+    const label = block.querySelector(".cat-block-head span");
+    if (label) label.textContent = `${count} product${count === 1 ? "" : "s"}`;
     if (any) shown += 1;
   });
   catalogGrid.classList.toggle("is-focused", currentCategoryFilter !== "all" || !!currentGroup || !!currentSearchTerm);
@@ -328,6 +335,8 @@ const focusProductByCode = (productCode, { smooth = true, updateUrl = true } = {
   currentCategoryFilter = "all";
   currentGroup = "";
   currentSearchTerm = "";
+  currentTier = "all";
+  tierSwitch?.set("all");
   if (globalSearch) globalSearch.value = "";
   document.body.classList.remove("search-active");
   setFilterButtonState("all");
@@ -821,6 +830,9 @@ const createCard = (product, categoryName) => {
   card.dataset.productCodeKey = normalizeProductCode(name);
   const href = `/product/${toDomToken(normalizeProductCode(name))}`;
   card.dataset.productLink = href;
+  const premium = window.ArambhikaTier.isPremium(sku);
+  card.dataset.tier = premium ? "premium" : "general";
+  if (premium) card.classList.add("is-premium");
 
   const unit = product.Unit || "KG";
   const minQty = Number(product["Minimum Quantity"]) || 1;
@@ -835,6 +847,7 @@ const createCard = (product, categoryName) => {
     <a class="prod-link" href="${href}" aria-label="${name}">
       <span class="prod-img">${images[0] ? `<img src="${/^\/zimg\//.test(images[0]) ? images[0] + "?w=400" : images[0]}" alt="${name}" width="400" height="400" loading="lazy" decoding="async" />` : ""}</span>
       ${isNotify ? '<span class="prod-flag prod-flag-req">Available on request</span>' : isRequest ? '<span class="prod-flag prod-flag-req">Available on request</span>' : ""}
+      ${window.ArambhikaTier.badge(premium)}
       <span class="prod-name">${name}</span>
     </a>
     <div class="prod-price">${priceNumber ? `₹${priceNumber.toLocaleString("en-IN")}` : "Price on request"} <small>/ ${unit} · MOQ ${minQty}</small></div>
@@ -897,14 +910,14 @@ const renderCatalog = (categories) => {
   const availabilityRank = { Now: 0, "On Request": 1, Notify: 2 };
   categories.forEach((category) => {
     const products = [...(category.products || [])].filter((p) => p && p.ProductCode && p.ProductCode.trim().length > 1);
-    products.sort((a, b) => (availabilityRank[a.Availability] ?? 0) - (availabilityRank[b.Availability] ?? 0));
     if (!products.length) return;
+    const ordered = window.ArambhikaTier.order(products, (p) => p.SKU, (p) => availabilityRank[p.Availability] ?? 0);
     const block = document.createElement("section");
     block.className = "cat-block";
     block.dataset.category = category.name;
     block.innerHTML = `<div class="cat-block-head"><h2>${category.name}</h2><span>${products.length} products</span></div><div class="cat-grid"></div>`;
     const grid = block.querySelector(".cat-grid");
-    products.forEach((product) => {
+    ordered.forEach((product) => {
       const card = createCard(product, category.name);
       if (cardCount < 8) {
         const pic = card.querySelector(".prod-img img");
@@ -930,6 +943,14 @@ const renderCatalog = (categories) => {
     catalogGrid.innerHTML = "<p>No products found. Please try again shortly.</p>";
   }
   renderFilters(categories);
+  const tierHost = document.querySelector("#tierSwitch");
+  if (tierHost && !tierSwitch) {
+    tierSwitch = window.ArambhikaTier.mountSwitch(tierHost, currentTier, (choice) => {
+      currentTier = choice;
+      filterCatalog();
+      scrollToProducts();
+    });
+  }
 
   // a few real product photos in the banner
   const thumbs = document.querySelector("#heroThumbs");
