@@ -30,6 +30,14 @@ describe('which grade a product is', () => {
     assert.deepEqual(orderByTier(list.map((product) => ({ product }))).map((x) => x.product.SKU), ['GY1', 'PX1'])
   })
 
+  test('the one row of a category shows both grades side by side', () => {
+    const prem = (x) => x.startsWith('p')
+    assert.deepEqual(tier.firstRow(['p1', 'p2', 'p3', 'g1', 'g2', 'g3'], 4, prem), ['p1', 'p2', 'g1', 'g2'])
+    assert.deepEqual(tier.firstRow(['p1', 'g1', 'g2', 'g3', 'g4'], 4, prem), ['p1', 'g1', 'g2', 'g3'])
+    assert.deepEqual(tier.firstRow(['p1', 'p2', 'p3', 'p4', 'g1'], 4, prem), ['p1', 'p2', 'p3', 'g1'])
+    assert.deepEqual(tier.firstRow(['g1', 'g2', 'g3'], 2, prem), ['g1', 'g2'])
+  })
+
   test('the switch choice is read from the address and filters by grade', () => {
     assert.equal(tier.readTier('?tier=premium'), 'premium')
     assert.equal(tier.readTier('?tier=rubbish'), 'all')

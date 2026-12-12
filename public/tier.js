@@ -25,6 +25,15 @@
       .flatMap((g) => g.list);
   };
 
+  // Which cards make up the one row a category shows: half premium and half general use when it has both,
+  // so the two can be compared side by side; a grade with too few items leaves its places to the other.
+  const firstRow = (items, cols, premiumOf) => {
+    const premium = items.filter(premiumOf);
+    const general = items.filter((x) => !premiumOf(x));
+    const take = Math.min(premium.length, Math.max(Math.ceil(cols / 2), cols - general.length));
+    return [...premium.slice(0, take), ...general.slice(0, cols - take)];
+  }
+
   const badge = (premium) =>
     premium ? '<span class="tier-badge">&#9733; Premium</span>' : '<span class="tier-tag">General use</span>';
 
@@ -56,7 +65,7 @@
     return { set: paint };
   };
 
-  globalThis.ArambhikaTier = { isPremium, familyOf, order, badge, readTier, matches, mountSwitch };
+  globalThis.ArambhikaTier = { isPremium, familyOf, order, firstRow, badge, readTier, matches, mountSwitch };
 
   // category pages arrive already written by the server; here they only need the switch
   if (typeof document === "undefined") return;

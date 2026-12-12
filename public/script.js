@@ -261,7 +261,8 @@ function applyRowLimit() {
       return;
     }
     if (narrowing || cards.length <= cols) return;
-    cards.slice(cols).forEach((c) => c.classList.add("row-extra"));
+    const row = new Set(window.ArambhikaTier.firstRow(cards, cols, (c) => c.dataset.tier === "premium"));
+    cards.forEach((c) => c.classList.toggle("row-extra", !row.has(c)));
     addButton(`Show all ${cards.length} products \u25be`, () => {
       currentGroup = categoryGroup.get(name) || "";
       currentCategoryFilter = name;
