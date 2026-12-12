@@ -3008,7 +3008,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--m-teal) !importa
 .tier-badge, .tier-tag { display: inline-block; align-self: flex-start; padding: 2px 8px; border-radius: 999px; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.02em; }
 .tier-badge { background: linear-gradient(135deg, #f7df8e, #d9a520); color: #4a3200; }
 .tier-tag { background: #eef1f4; color: #5b6b7a; }
-.cat-grid > .prod-card.is-premium, .pp-rel.is-premium { border: 2px solid #d4a017 !important; box-shadow: 0 0 0 1px rgba(212, 160, 23, 0.25), 0 6px 16px rgba(184, 134, 11, 0.16) !important; }
+.cat-grid > .prod-card.is-premium, .pp-rel.is-premium { border: 2px solid #d4a017 !important; box-shadow: 0 2px 8px rgba(184, 134, 11, 0.12) !important; }
 .cat-grid > .prod-card[hidden] { display: none !important; }
 .pp-grid.is-premium { border: 2px solid #d4a017; border-radius: 14px; padding: 12px; box-shadow: 0 6px 20px rgba(184, 134, 11, 0.14); }
 .pp-upgrade { display: grid; gap: 2px; margin: 10px 0; padding: 10px 14px; border: 2px solid #d4a017; border-radius: 10px; background: #fff8e3; color: #4a3200; text-decoration: none; }
@@ -3017,9 +3017,11 @@ input:focus, select:focus, textarea:focus { border-color: var(--m-teal) !importa
 /* the two grades must be told apart at a glance: a full-width band on every card, gold against grey */
 .prod-card[data-tier], .pp-rel { overflow: hidden; }
 .prod-card[data-tier]::before, .pp-rel::before { display: block; margin: -10px -10px 8px; padding: 7px 6px; text-align: center; font-size: 0.74rem; font-weight: 800; letter-spacing: 0.12em; }
-.prod-card[data-tier="premium"]::before, .pp-rel.is-premium::before { content: "\2605  PREMIUM"; background: linear-gradient(135deg, #0b2e33, #123f45 55%, #0b2e33); color: #d4af37; }
+.prod-card[data-tier="premium"]::before, .pp-rel.is-premium::before { content: "\00a0"; background: transparent; color: transparent; }
+.prod-card[data-tier="premium"], .pp-rel.is-premium { position: relative; }
+.prod-card[data-tier="premium"]::after, .pp-rel.is-premium::after { content: "\2605  PREMIUM"; position: absolute; top: 0; right: 0; z-index: 2; padding: 4px 10px; background: #d4af37; color: #0b2e33; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.1em; border-radius: 0 0 0 10px; }
 .prod-card[data-tier="general"]::before, .pp-rel:not(.is-premium)::before { content: "GENERAL USE"; background: #e8ecf1; color: #556372; }
-.cat-grid > .prod-card.is-premium, .pp-rel.is-premium { border: 2px solid #c9a227 !important; background: #fffbf0 !important; }
+.cat-grid > .prod-card.is-premium, .pp-rel.is-premium { border: 1px solid #e2e6ea !important; border-left: 5px solid #c9a227 !important; border-radius: 0 10px 10px 0 !important; background: #fff !important; }
 .cat-grid > .prod-card[data-tier="general"] { border: 1px solid #cbd3dc !important; }
 .cat-grid .prod-card.is-premium .prod-btn { background: #0e8f7e !important; border-color: #0e8f7e !important; color: #fff !important; }
 .prod-card.is-premium .prod-price { color: #5c4300; }
