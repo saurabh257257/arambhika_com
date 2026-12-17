@@ -65,7 +65,7 @@ due + customer requests not finished. Percent = done / total. On a day off only 
 - Tests pretend it is another day with `clock.date = '2026-11-02'` (from `lib/util.js`).
 
 ## One-time setup
-1. DNS: an `A` record `admin` -> the dev droplet IP (the same as `dev` and `digital`).
+1. DNS: an `A` record `admin` -> the dev droplet IP (the same as `dev`).
 2. GitHub -> Settings -> Environments -> `dev`: add `ADMIN_PANEL_PASSWORD` and `ADMIN_PANEL_SESSION_SECRET` (any long random text).
    The Zoho values (`ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN`, `ZOHO_BOOKS_ORG_ID`, variable `ZOHO_DC`) are the ones the
    website already uses. The login needs `ZohoBooks.invoices.READ`, and `ZohoBooks.contacts.READ` (sales orders are not needed).
