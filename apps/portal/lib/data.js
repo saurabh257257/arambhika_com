@@ -130,8 +130,8 @@ module.exports = function data({ get, all, run, audit, plain, dataDir, tx }) {
           (SELECT MIN(next_date) FROM interactions i WHERE i.customer_mobile = c.mobile AND next_date >= ?) AS next_follow_up,
           (SELECT next_date FROM interactions i WHERE i.customer_mobile = c.mobile ORDER BY at DESC, rowid DESC LIMIT 1) AS latest_next
         FROM customers c LEFT JOIN members cb ON cb.id = c.created_by ${where.length ? 'WHERE ' + where.join(' AND ') : ''} `, new Date().toISOString().slice(0, 10), ...args).map(plain);
-      // "last updated" is the newest of: a change to the customer, a log entry, or a document from Zoho
-      for (const r of rows) r.last_update = [r.updated_at, r.last_at, r.last_doc].filter(Boolean).sort().pop() || r.created_at;
+      // "last updated" is the latest activity: a log entry, a document from Zoho, or being created. Copying details in does not count.
+      for (const r of rows) r.last_update = [r.created_at, r.last_at, r.last_doc].filter(Boolean).sort().pop() || r.created_at;
       const newest = (k) => (a, b) => String(b[k] || '').localeCompare(String(a[k] || '')) || a.name.localeCompare(b.name);
       const by = { invoice: newest('last_invoice'), quote: newest('last_quote'), log: newest('last_at'), due: (a, b) => b.due - a.due || a.name.localeCompare(b.name), name: (a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) };
       return rows.sort(by[sort] || newest('last_update'));
