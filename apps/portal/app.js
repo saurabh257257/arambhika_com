@@ -119,6 +119,7 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
     const c = repo.customer(req.params.mobile);
     return c ? res.json({ customer: c, docs: repo.zohoDocs(c.mobile), zoho: zoho.status().connected }) : res.status(404).json({ error: 'Customer not found' });
   });
+  app.get('/api/customers/:mobile/docs/:kind', async (req, res) => { const r = await zoho.detail(req.params.mobile, req.params.kind, String(req.query.number || '')); answer(res, r, r); });
   app.delete('/api/customers/:mobile/contacts/:contact', requireAdmin, (req, res) => { const r = repo.removeContact(req.params.mobile, req.params.contact, req.user.id); answer(res, r, r); });
   app.post('/api/customers/:mobile/refresh', async (req, res) => { const r = await zoho.refresh(req.params.mobile, req.user.id); answer(res, r, r); });
   // admin only, and the admin has to send the customer's mobile number back as a confirmation

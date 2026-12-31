@@ -29,6 +29,7 @@ function zohoBooks() {
     if (u.pathname === '/oauth/v2/token') return reply({ access_token: 'at', refresh_token: 'rt', expires_in: 3600 });
     const p = u.pathname.replace('/books/v3', ''), ok = (o) => reply({ code: 0, ...o });
     if (p === '/organizations') return ok({ organizations: [{ organization_id: '60001', name: 'Arambhika', is_default_org: true }] });
+    if (p === '/invoices/i1') return ok({ invoice: { total: 118, sub_total: 100, tax_total: 18, line_items: [{ name: 'Nickel strip', quantity: 5, unit: 'kg', rate: 20, item_total: 100 }] } });
     if (p === '/contacts') return ok({ contacts: u.searchParams.get('search_text') === 'Mr Rao' ? [{ contact_id: 'z1' }] : u.searchParams.get('contact_type') === 'customer' && !u.searchParams.get('phone_contains') && !u.searchParams.get('search_text') ? state.contacts : [], page_context: { has_more_page: false } });
     if (p === '/contacts/z1') return ok({ contact });
     if (p === '/invoices') return state.failInvoices ? reply({ code: 57, message: 'You are not authorized' }, 401) : ok({ invoices: state.invoices, page_context: { has_more_page: false } });
@@ -150,6 +151,12 @@ describe('crm', () => {
       assert.equal((await s.admin.post('/api/sync')).status, 200);
       let state; do { state = (await s.admin.get('/api/sync')).data; } while (state.running);
       assert.equal(state.percent, 100);
+      const open = (kind, n) => s.admin.get('/api/customers/9811122233/docs/' + kind + '?number=' + n);
+      s.zoho.invoices = [{ invoice_id: 'i1', invoice_number: 'INV-1' }];
+      const doc = (await open('invoice', 'INV-1')).data;
+      assert.deepEqual(doc.items, [{ name: 'Nickel strip', description: '', quantity: 5, unit: 'kg', rate: 20, total: 100 }]);
+      assert.equal(doc.total, 118);
+      assert.equal((await open('invoice', 'INV-9')).status, 404, 'only documents listed under the customer');
       s.app.repo.syncContact({ contact_id: 'z3', contact_name: 'Aaron', mobile: '9000000002' });
       const order = async (qs) => (await s.admin.get('/api/customers?' + qs)).data.customers.map((x) => x.name);
       assert.deepEqual(await order('sort=name'), ['Aaron', 'Rao Traders']);

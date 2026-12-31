@@ -80,8 +80,25 @@
 
   // ---------- one customer: details, then three tabs ----------
   var tab = 'invoices';
-  function docTable(list, heads, row, empty) {
-    return list.length ? '<div style="overflow-x:auto"><table><thead><tr>' + heads.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>' + list.map(function (d) { return '<tr>' + row(d).map(function (x) { return '<td>' + x + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">' + empty + '</div>';
+  // each row opens to show the lines, read from Zoho the first time it is opened
+  function docTable(list, kind, row, empty) {
+    return list.length ? '<div class="dtable">' + list.map(function (d) {
+      return '<details class="doc" data-kind="' + kind + '" data-number="' + esc(d.number) + '"><summary><div class="drow"><b>' + esc(d.number) + '</b>' + row(d).map(function (x) { return '<span>' + x + '</span>'; }).join('') + '<span class="dmore">Details</span></div></summary><div class="dbody"></div></details>';
+    }).join('') + '</div>' : '<div class="empty">' + empty + '</div>';
+  }
+  function docDetail(d) {
+    var sums = [['Items total', d.sub_total], ['Discount', -d.discount], ['Tax', d.tax], ['Shipping', d.shipping], ['Adjustment', d.adjustment]].filter(function (x) { return x[1]; });
+    return '<div style="overflow-x:auto"><table><thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>' + d.items.map(function (l) {
+      return '<tr><td>' + esc(l.name || l.description) + (l.name && l.description ? '<div class="muted small">' + esc(l.description) + '</div>' : '') + '</td><td>' + l.quantity + (l.unit ? ' ' + esc(l.unit) : '') + '</td><td>' + money(l.rate) + '</td><td>' + money(l.total) + '</td></tr>';
+    }).join('') + '</tbody></table></div><div class="dsum">' + sums.map(function (x) { return '<div>' + x[0] + ': ' + money(x[1]) + '</div>'; }).join('') + '<div><b>Total: ' + money(d.total) + '</b></div></div>' + (d.notes ? '<div class="muted small">' + esc(d.notes) + '</div>' : '');
+  }
+  function openDoc(mobile, el) {
+    if (!el.open || el.dataset.loaded) return;
+    el.dataset.loaded = '1';
+    var body = el.querySelector('.dbody'); body.innerHTML = '<div class="muted small">Reading from Zoho...</div>';
+    api('GET', '/api/customers/' + mobile + '/docs/' + el.dataset.kind + '?number=' + encodeURIComponent(el.dataset.number))
+      .then(function (d) { body.innerHTML = docDetail(d); })
+      .catch(function (e) { delete el.dataset.loaded; body.innerHTML = '<div class="small">' + esc(e.message) + '</div>'; });
   }
   var statusPill = function (s) { var tone = /paid|accepted|invoiced|closed|fulfilled/.test(s) && !/unpaid|partially/.test(s) ? 'ok' : /overdue|void|declined/.test(s) ? 'off' : 'info'; return s ? pill(s.replace(/_/g, ' '), tone) : ''; };
 
@@ -89,11 +106,11 @@
     var none = c.zoho_status === 'not_created' ? 'This mobile number was not found in Zoho Books.' : c.zoho_checked_at ? 'Nothing in Zoho Books.' : 'Not read from Zoho yet. Press Refresh from Zoho.';
     if (tab === 'invoices') {
       var due = docs.invoices.reduce(function (s, d) { return s + (d.status === 'void' || d.status === 'draft' ? 0 : d.balance); }, 0);
-      return (docs.invoices.length ? '<div><b>Still to collect: ' + money(due) + '</b></div>' : '') + docTable(docs.invoices, ['Invoice', 'Date', 'Due', 'Total', 'Balance', 'Status'], function (d) { return [esc(d.number), date(d.date), date(d.dueDate), money(d.total), money(d.balance), statusPill(d.status)]; }, none);
+      return (docs.invoices.length ? '<div><b>Still to collect: ' + money(due) + '</b></div>' : '') + docTable(docs.invoices, 'invoice', function (d) { return [date(d.date), money(d.total), d.balance > 0 ? '<b>' + money(d.balance) + ' due' + (d.dueDate ? ' by ' + date(d.dueDate) : '') + '</b>' : '', statusPill(d.status)]; }, none);
     }
     if (tab === 'quotes') {
-      return docTable(docs.quotes, ['Quote', 'Date', 'Valid till', 'Total', 'Status'], function (d) { return [esc(d.number), date(d.date), date(d.expiry), money(d.total), statusPill(d.status)]; }, none) +
-        (docs.orders.length ? '<h4>Sales orders</h4>' + docTable(docs.orders, ['Order', 'Date', 'Total', 'Status'], function (d) { return [esc(d.number), date(d.date), money(d.total), statusPill(d.status)]; }, '') : '');
+      return docTable(docs.quotes, 'quote', function (d) { return [date(d.date), money(d.total), d.expiry ? 'valid till ' + date(d.expiry) : '', statusPill(d.status)]; }, none) +
+        (docs.orders.length ? '<h4>Sales orders</h4>' + docTable(docs.orders, 'order', function (d) { return [date(d.date), money(d.total), statusPill(d.status)]; }, '') : '');
     }
     return c.interactions.length ? '<div class="timeline">' + c.interactions.map(function (i) {
       return '<div class="tl t-' + i.type + '"><div class="dot">' + (ICON[i.type] || '•') + '</div><div><div class="what">' + LABEL[i.type] + (i.amount != null ? ' <span class="pill ok">' + money(i.amount) + '</span>' : '') + (i.next_date ? ' <span class="pill due">Follow up ' + date(i.next_date) + '</span>' : '') + '</div><p>' + esc(i.summary) + '</p><div class="muted small">' + esc(i.by_name || '') + ' &middot; ' + when(i.at) + '</div></div></div>';
@@ -119,6 +136,8 @@
         var b = e.target.closest('[data-v]'); if (!b) return; tab = b.dataset.v;
         $('seg').querySelectorAll('.segb').forEach(function (x) { x.classList.toggle('on', x === b); }); $('tabBody').innerHTML = tabHtml(c, docs);
       });
+      // "toggle" does not bubble, so it is caught on the way down
+      $('tabBody').addEventListener('toggle', function (e) { if (e.target.classList.contains('doc')) openDoc(c.mobile, e.target); }, true);
       $('refresh').addEventListener('click', function () {
         var btn = $('refresh'); btn.disabled = true; btn.textContent = 'Reading Zoho...';
         api('POST', '/api/customers/' + c.mobile + '/refresh', {}).then(function (x) { toast(x.found ? 'Updated from Zoho' : 'Not found in Zoho Books'); return customerScreen(mobile); })

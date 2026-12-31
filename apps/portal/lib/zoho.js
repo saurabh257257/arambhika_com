@@ -147,7 +147,31 @@ function createZoho(repo, { fetchFn = fetch, dc = 'in', gap = ADDRESS_GAP_MS } =
   const lastSync = () => { try { return JSON.parse(repo.setting('sync_status')); } catch (e) { return null; } };
   const syncState = () => ({ ...progress, connected: status().connected, last: lastSync() });
 
-  return { status, begin, finish, disconnect, refresh, sync, syncState, lastSync };
+  // one invoice, quote or sales order with its lines, read from Zoho when someone opens it
+  const KINDS = { invoice: ['invoices', 'invoice', 'invoice_number'], quote: ['estimates', 'estimate', 'estimate_number'], order: ['salesorders', 'salesorder', 'salesorder_number'] };
+  async function detail(customerMobile, kind, number) {
+    if (!status().connected) return { error: NOT_CONNECTED };
+    const c = repo.customer(customerMobile);
+    const docs = c && repo.zohoDocs(c.mobile);
+    // only documents already listed under this customer can be opened
+    if (!KINDS[kind] || !docs || !docs[kind + 's'].some((d) => d.number === number)) return { error: 'Document not found', status: 404 };
+    const [path, one, field] = KINDS[kind];
+    try {
+      const hit = ((await get('/' + path, { [field]: number }))[path] || []).find((d) => d[field] === number);
+      if (!hit) return { error: number + ' is no longer in Zoho Books. Press Refresh from Zoho.', status: 404 };
+      const d = (await get('/' + path + '/' + encodeURIComponent(hit[one + '_id'])))[one];
+      return {
+        number, date: d.date, status: d.status,
+        items: (d.line_items || []).map((l) => ({ name: l.name || '', description: l.description || '', quantity: Number(l.quantity) || 0, unit: l.unit || '', rate: Number(l.rate) || 0, total: Number(l.item_total) || 0 })),
+        sub_total: Number(d.sub_total) || 0, tax: Number(d.tax_total) || 0, shipping: Number(d.shipping_charge) || 0, adjustment: Number(d.adjustment) || 0, discount: Number(d.discount_total) || 0, total: Number(d.total) || 0,
+        notes: String(d.notes || ''),
+      };
+    } catch (e) {
+      return { error: String(e.message || e).slice(0, 300), status: 502 };
+    }
+  }
+
+  return { detail, status, begin, finish, disconnect, refresh, sync, syncState, lastSync };
 }
 
 module.exports = { createZoho, SCOPES };
