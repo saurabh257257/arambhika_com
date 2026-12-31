@@ -1,0 +1,108 @@
+// The CRM's own, read-only connection to Zoho Books. The admin creates an app at api-console.zoho.in, types its client id and
+// secret on the Zoho page of the CRM and approves once; Zoho gives back a refresh token that is kept in the CRM database.
+// refresh(mobile) then reads one customer's address, invoices, quotes and sales orders. Nothing is ever written to Zoho.
+'use strict';
+
+const SCOPES = ['contacts', 'invoices', 'estimates', 'salesorders', 'settings'].map((s) => 'ZohoBooks.' + s + '.READ').join(',');
+const NOT_CONNECTED = 'The CRM is not connected to Zoho Books yet. The admin connects it once, on the Zoho page of the CRM.';
+const digits = (v) => String(v || '').replace(/\D/g, '').slice(-10);
+
+function createZoho(repo, { fetchFn = fetch, dc = 'in' } = {}) {
+  const accounts = 'https://accounts.zoho.' + dc, api = 'https://www.zohoapis.' + dc + '/books/v3';
+  let access = null; // { token, until }
+
+  const status = () => ({ connected: !!repo.setting('zoho_refresh'), clientId: repo.setting('zoho_client_id'), organization: repo.setting('zoho_org_name') });
+
+  async function token(params) {
+    const res = await fetchFn(accounts + '/oauth/v2/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: repo.setting('zoho_client_id'), client_secret: repo.setting('zoho_client_secret'), ...params }).toString() });
+    const j = await res.json().catch(() => ({}));
+    if (!j.access_token) throw new Error('Zoho refused the sign-in (' + (j.error || res.status) + '). Connect Zoho again from the Zoho page.');
+    access = { token: j.access_token, until: Date.now() + (Number(j.expires_in || 3600) - 60) * 1000 };
+    return j;
+  }
+
+  async function get(path, query = {}) {
+    if (!access || access.until < Date.now()) await token({ grant_type: 'refresh_token', refresh_token: repo.setting('zoho_refresh') });
+    const org = repo.setting('zoho_org_id');
+    const res = await fetchFn(api + path + '?' + new URLSearchParams({ ...(org ? { organization_id: org } : {}), ...query }), { headers: { Authorization: 'Zoho-oauthtoken ' + access.token } });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || j.code !== 0) throw new Error('Zoho Books: ' + (j.message || 'error ' + res.status));
+    return j;
+  }
+  async function all(path, key, query) {
+    const out = [];
+    for (let page = 1; page <= 25; page++) {
+      const j = await get(path, { ...query, page, per_page: 200 });
+      out.push(...(j[key] || []));
+      if (!j.page_context || !j.page_context.has_more_page) break;
+    }
+    return out;
+  }
+
+  // step 1: keep the app's keys and give back the address where the admin approves
+  function begin({ clientId, clientSecret, redirectUri, state }) {
+    repo.setSetting('zoho_client_id', clientId); repo.setSetting('zoho_client_secret', clientSecret);
+    return accounts + '/oauth/v2/auth?' + new URLSearchParams({ scope: SCOPES, client_id: clientId, response_type: 'code', access_type: 'offline', prompt: 'consent', redirect_uri: redirectUri, state });
+  }
+  // step 2: Zoho sent the admin back with a code
+  async function finish({ code, redirectUri }) {
+    const j = await token({ grant_type: 'authorization_code', code, redirect_uri: redirectUri });
+    if (!j.refresh_token) throw new Error('Zoho did not give a lasting token. Connect again.');
+    repo.setSetting('zoho_refresh', j.refresh_token); repo.setSetting('zoho_org_id', ''); repo.setSetting('zoho_org_name', '');
+    const orgs = (await get('/organizations')).organizations || [];
+    const org = orgs.find((o) => o.is_default_org) || orgs[0];
+    if (!org) throw new Error('That Zoho login has no Books organisation.');
+    repo.setSetting('zoho_org_id', org.organization_id); repo.setSetting('zoho_org_name', org.name);
+    return org.name;
+  }
+  function disconnect() { for (const k of ['zoho_refresh', 'zoho_org_id', 'zoho_org_name', 'zoho_client_secret']) repo.setSetting(k, ''); access = null; }
+
+  // a Books contact is this customer only if the same mobile number is really on it (or on one of its people)
+  const hasMobile = (c, m) => [c.mobile, c.phone, c.billing_address && c.billing_address.phone, ...(c.contact_persons || []).flatMap((p) => [p.mobile, p.phone])].some((v) => digits(v) === m);
+
+  async function findContact(customer) {
+    const m = customer.mobile, tried = new Set();
+    const check = async (id) => {
+      if (!id || tried.has(id)) return null;
+      tried.add(id);
+      const c = (await get('/contacts/' + encodeURIComponent(id))).contact;
+      return c && c.contact_type !== 'vendor' && hasMobile(c, m) ? c : null;
+    };
+    if (customer.zoho_id) { try { const c = await check(customer.zoho_id); if (c) return c; } catch (e) { /* that contact is gone: search again */ } }
+    // by number first; numbers typed with spaces do not match a search, so then by the names we know
+    const searches = [{ phone_contains: m }, { search_text: m }, ...[customer.zoho_contact, customer.company, customer.name].filter(Boolean).map((n) => ({ search_text: n.slice(0, 100) }))];
+    for (const q of searches) {
+      const found = (await get('/contacts', { ...q, per_page: 10 })).contacts || [];
+      for (const f of found.slice(0, 5)) { const c = await check(f.contact_id); if (c) return c; }
+    }
+    return null;
+  }
+
+  async function refresh(mobile, by) {
+    const customer = repo.customer(mobile);
+    if (!customer) return { error: 'No customer with that mobile number', status: 404 };
+    if (!status().connected) return { error: NOT_CONNECTED };
+    try {
+      const c = await findContact(customer);
+      if (!c) { repo.notInZoho(customer.mobile, by); return { found: false }; }
+      const q = { customer_id: c.contact_id };
+      const [invoices, quotes, orders] = [await all('/invoices', 'invoices', q), await all('/estimates', 'estimates', q), await all('/salesorders', 'salesorders', q)];
+      const docs = [
+        ...invoices.map((d) => ({ kind: 'invoice', number: d.invoice_number, date: d.date, dueDate: d.due_date, total: d.total, balance: d.balance, status: d.status })),
+        ...quotes.map((d) => ({ kind: 'quote', number: d.estimate_number, date: d.date, expiry: d.expiry_date, total: d.total, status: d.status })),
+        ...orders.map((d) => ({ kind: 'order', number: d.salesorder_number, date: d.date, total: d.total, status: d.status })),
+      ].filter((d) => d.number);
+      const a = c.billing_address || {}, pin = String(a.zip || '').replace(/\s/g, '');
+      const fields = { company: c.company_name, email: c.email, gstin: c.gst_no, address: [a.address, a.street2].filter(Boolean).join(', '), city: a.city, state: a.state, pincode: /^\d{6}$/.test(pin) ? pin : '' };
+      const r = repo.saveZoho(customer.mobile, { contactId: c.contact_id, contactName: c.contact_name, fields, docs }, by);
+      return r.error ? r : { found: true, contact: c.contact_name, changed: r.changed, invoices: invoices.length, quotes: quotes.length, orders: orders.length };
+    } catch (e) {
+      return { error: String(e.message || e).slice(0, 300), status: 502 }; // nothing was saved
+    }
+  }
+
+  return { status, begin, finish, disconnect, refresh };
+}
+
+module.exports = { createZoho, SCOPES };

@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   test:
-    name: admin panel tests
+    name: CRM tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -63,6 +63,5 @@ jobs:
           # credentials, kept only as environment secrets (PORTAL_ADMIN_PASSWORD and PORTAL_SESSION_SECRET when set, otherwise the Admin Panel ones)
           ADMIN_PASSWORD: ${{ secrets.PORTAL_ADMIN_PASSWORD || secrets.ADMIN_PANEL_PASSWORD }}
           SESSION_SECRET: ${{ secrets.PORTAL_SESSION_SECRET || secrets.ADMIN_PANEL_SESSION_SECRET }}
-          # the Zoho Commerce store's public address (no password or token): used only to list the items
+          # which Zoho data centre the Books account is in (in, com, eu...)
           ZOHO_DC: ${{ vars.ZOHO_DC }}
-          ZOHO_STOREFRONT_DOMAIN: ${{ vars.ZOHO_STOREFRONT_DOMAIN }}
