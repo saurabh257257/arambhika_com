@@ -110,7 +110,7 @@ function createZoho(repo, { fetchFn = fetch, dc = 'in' } = {}) {
     const rows = await all(path, key, { ...query, ...(since ? { last_modified_time: since } : {}) }, 100);
     let newest = since;
     for (const r of rows) if (r.last_modified_time && (!newest || Date.parse(r.last_modified_time) > Date.parse(newest))) newest = r.last_modified_time;
-    return { rows: since ? rows.filter((r) => !r.last_modified_time || Date.parse(r.last_modified_time) >= Date.parse(since)) : rows, done: () => { if (newest) repo.setSetting('sync_' + name, newest); } };
+    return { rows: since ? rows.filter((r) => !r.last_modified_time || Date.parse(r.last_modified_time) > Date.parse(since)) : rows, done: () => { if (newest) repo.setSetting('sync_' + name, newest); } };
   }
   async function sync() {
     if (running || Date.now() < pauseUntil || !status().connected) return null;

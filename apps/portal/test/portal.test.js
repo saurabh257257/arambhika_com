@@ -144,7 +144,7 @@ describe('crm', () => {
       const c = s.app.repo.customer('9811122233');
       assert.equal(c.name, 'Rao Traders'); assert.equal(c.city, 'Pune'); assert.equal(s.app.repo.zohoDocs(c.mobile).invoices.length, 1);
       const again = await s.app.zoho.sync();
-      assert.deepEqual([again.added, again.addresses], [0, 1], 'no second customer; the changed contact has its address read again');
+      assert.deepEqual([again.added, again.updated, again.documents, again.addresses], [0, 0, 0, 0], 'nothing changed, so nothing is read again');
       assert.equal(s.app.repo.setting('sync_invoices'), at);
     } finally { await s.stop(); }
   });
