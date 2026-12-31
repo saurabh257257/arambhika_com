@@ -136,3 +136,5 @@ textarea { width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-rad
 .menu[hidden] { display: none; }
 .menu a { color: #1f2937; text-decoration: none; padding: 9px 12px; border-radius: 8px; font-weight: 600; }
 .menu a:hover { background: #f1f5f9; }
+.bar { height: 10px; background: var(--line); border-radius: 999px; overflow: hidden; }
+.bar b { display: block; height: 100%; background: var(--teal); transition: width .4s; }

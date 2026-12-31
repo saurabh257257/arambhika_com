@@ -43,7 +43,7 @@
     return api('GET', '/api/customers?' + qs).then(function (r) {
       if (my !== seq) return;
       var rows = r.customers, opt = r.options;
-      view.innerHTML = '<div class="card"><div class="between"><h2>Customers</h2><span class="muted">' + rows.length + ' shown</span></div>' +
+      view.innerHTML = '<div class="card"><div class="between"><h2>Customers</h2><div><span class="muted">' + rows.length + ' shown</span> <button class="btn sm" id="syncBtn" type="button">&#8635; Refresh from Zoho</button></div></div><div id="syncBox"></div>' +
         '<div class="row"><label>Search<input id="q" value="' + esc(listState.q) + '" placeholder="Name, mobile, company, city, anything in their log"></label>' +
         '<label>State<select id="st"><option value="">All states</option>' + opt.states.map(function (s) { return '<option value="' + esc(s.state) + '"' + (listState.state.toLowerCase() === s.state.toLowerCase() ? ' selected' : '') + '>' + esc(s.state) + ' (' + s.n + ')</option>'; }).join('') + '</select></label>' +
         '<label>Type<select id="buyer"><option value="">Trader or OEM</option>' + opt.buyer_types.filter(function (b) { return b !== 'unknown'; }).map(function (b) { return '<option value="' + b + '"' + (listState.buyer === b ? ' selected' : '') + '>' + nice(b) + '</option>'; }).join('') + '</select></label></div>' +
@@ -52,10 +52,28 @@
             '<div>' + esc([c.city, c.state].filter(Boolean).join(', ')) + '</div><div>' + esc(c.mobile) + '</div>' +
             '<div class="muted small">' + (c.last_at ? 'Last log ' + ago(c.last_at).toLowerCase() : 'No log yet') + (c.next_follow_up ? '<div>Follow up ' + date(c.next_follow_up) + '</div>' : '') + '</div></div>';
         }).join('') + '</div>' : '<div class="empty">No customers match.</div>') + '</div>';
+      $('syncBtn').addEventListener('click', function () { $('syncBtn').disabled = true; api('POST', '/api/sync', {}).then(function (x) { showSync(x, true); }).catch(function (e) { $('syncBtn').disabled = false; fail(e); }); });
+      api('GET', '/api/sync').then(function (x) { showSync(x, x.running); }).catch(function () {});
       var q = $('q');
       debounce(q, function () { listState.q = q.value; customersScreen().then(function () { var n = $('q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); });
       [['st', 'state'], ['buyer', 'buyer']].forEach(function (p) { $(p[0]).addEventListener('change', function (e) { listState[p[1]] = e.target.value; customersScreen(); }); });
     });
+  }
+
+  // how far a refresh has got. watching: we saw it running, so redraw the list when it ends
+  var syncTimer;
+  function showSync(x, watching) {
+    clearTimeout(syncTimer);
+    var box = $('syncBox'), btn = $('syncBtn'); if (!box || !btn) return;
+    btn.disabled = x.running;
+    if (x.running) {
+      box.innerHTML = '<div class="small"><b>' + x.percent + '%</b> ' + esc(x.step) + '</div><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + x.percent + '"><b style="width:' + x.percent + '%"></b></div>';
+      syncTimer = setTimeout(function () { api('GET', '/api/sync').then(function (y) { showSync(y, true); }).catch(fail); }, 1000);
+      return;
+    }
+    var l = x.last, text = !l ? '' : l.error ? 'Last refresh stopped: ' + l.error : 'Last refreshed ' + when(l.at) + ': ' + l.added + ' new customers, ' + l.documents + ' invoices, quotes and orders.';
+    box.innerHTML = '<div class="muted small">' + esc(text) + '</div>';
+    if (watching) { toast(l && l.error ? 'Refresh stopped' : '100% - refreshed from Zoho'); customersScreen(); }
   }
 
   // ---------- one customer: details, then three tabs ----------
@@ -122,7 +140,7 @@
     return api('GET', '/api/zoho').then(function (z) {
       if (my !== seq) return;
       view.innerHTML = '<div class="card"><h2>Zoho Books</h2>' + (message ? '<div class="banner">' + esc(message) + '</div>' : '') +
-        '<div>' + (z.connected ? pill('Connected', 'ok') + ' ' + esc(z.organization) : pill('Not connected', 'off')) + '</div><div class="muted">The CRM only reads from Zoho Books. New customers, invoices, quotes and sales orders are pulled every minute.</div>' +
+        '<div>' + (z.connected ? pill('Connected', 'ok') + ' ' + esc(z.organization) : pill('Not connected', 'off')) + '</div><div class="muted">The CRM only reads from Zoho Books. Press Refresh from Zoho on the customer list to bring in new customers, invoices, quotes and sales orders.</div>' +
         (z.sync ? '<div class="muted small">Last pull ' + when(z.sync.at) + (z.sync.error ? '. Problem: ' + esc(z.sync.error) : ': ' + z.sync.added + ' new customers, ' + z.sync.documents + ' documents') + '</div>' : '') +
         '<ol class="small"><li>Open <b>api-console.zoho.in</b> and choose <b>Add Client</b>, then <b>Server-based Applications</b>.</li><li>Client name: <b>Arambhika CRM</b>. Homepage: <b>' + esc(location.origin) + '</b></li><li>Authorized Redirect URI: <b>' + esc(z.redirectUri) + '</b></li><li>Copy the Client ID and Client Secret into the boxes below and press Connect. Approve on the Zoho page.</li></ol>' +
         '<form id="zf" class="row"><label>Client ID<input name="clientId" value="' + esc(z.clientId) + '" required autocomplete="off"></label><label>Client Secret<input name="clientSecret" type="password" required autocomplete="off"></label><button class="btn fit" type="submit">Connect</button></form>' +
@@ -151,13 +169,6 @@
   function openMenu(on) { $('menu').hidden = !on; $('gear').setAttribute('aria-expanded', String(on)); }
   $('gear').addEventListener('click', function (e) { e.stopPropagation(); openMenu($('menu').hidden); });
   document.addEventListener('click', function () { openMenu(false); });
-  // the server pulls from Zoho every minute; the open screen redraws itself to match, unless someone is typing
-  setInterval(function () {
-    var page = (location.hash.replace(/^#/, '') || 'customers').split('/')[0];
-    if (document.hidden || /^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName) || (page !== 'customers' && page !== 'customer')) return;
-    var y = window.scrollY;
-    Promise.resolve(route()).then(function () { window.scrollTo(0, y); });
-  }, 60000);
   function route() {
     var h = location.hash.replace(/^#/, '') || 'customers', parts = h.split('/');
     seq++;

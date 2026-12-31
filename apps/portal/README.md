@@ -4,7 +4,7 @@ Customers only. The web pages show them; changes come from Claude through MCP.
 
 - **List:** search by name, mobile, company, city or anything in the log; filter by state and trader/OEM.
 - **Customer page:** details and address at the top, then three tabs: **Invoices**, **Quotes** (with sales orders) and **Log**.
-- **Every minute** the CRM pulls customers, invoices, quotes and sales orders added or changed in Zoho Books (about 5,800 requests a day); addresses fill in ten customers at a time. Contacts without a mobile number are skipped. Deletions in Zoho show after **Refresh from Zoho** on that customer. Zoho and Connect Claude are under **Settings**, top right.
+- **Refresh from Zoho** on the list brings in customers, invoices, quotes and sales orders added or changed since the last time, with a percentage while it runs. Nothing is pulled automatically. Contacts without a mobile number are skipped. Deletions in Zoho show after **Refresh from Zoho** on that customer's page. Zoho and Connect Claude are under **Settings**, top right.
 - **Sign-ins:** existing accounts keep working; there is no page for adding people or resetting passwords. **Zoho** (admin): connect Zoho Books. **Connect Claude:** the connector address.
 
 ## Zoho Books

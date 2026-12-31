@@ -40,7 +40,7 @@ function zohoBooks() {
 }
 
 async function boot({ dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crm-')), zoho = zohoBooks() } = {}) {
-  const app = createApp({ dataDir: dir, adminPassword: 'admin-secret-1', sessionSecret: 'test-secret', fetchFn: zoho.fetch });
+  const app = createApp({ dataDir: dir, adminPassword: 'admin-secret-1', sessionSecret: 'test-secret', fetchFn: zoho.fetch, zohoGap: 0 });
   const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
   const base = 'http://127.0.0.1:' + server.address().port;
   const admin = client(base);
@@ -131,10 +131,11 @@ describe('crm', () => {
     } finally { await s.stop(); }
   });
 
-  test('the minute sync adds new customers from Zoho, fills their address and brings their documents, once', async () => {
+  test('Refresh adds new customers from Zoho, fills their address and brings their documents, once', async () => {
     const s = await boot();
     try {
-      assert.equal(await s.app.zoho.sync(), null, 'nothing happens before Zoho is connected');
+      assert.match((await s.app.zoho.sync()).error, /not connected/);
+      assert.equal((await s.admin.post('/api/sync')).status, 400);
       await connectZoho(s);
       const at = '2026-12-30T10:00:00+0530';
       s.zoho.contacts = [{ contact_id: 'z1', contact_name: 'Rao Traders', contact_type: 'customer', mobile: '98111 22233', company_name: 'Rao Traders Pvt Ltd', last_modified_time: at }, { contact_id: 'z2', contact_name: 'No Phone', contact_type: 'customer', last_modified_time: at }];
@@ -146,6 +147,9 @@ describe('crm', () => {
       const again = await s.app.zoho.sync();
       assert.deepEqual([again.added, again.updated, again.documents, again.addresses], [0, 0, 0, 0], 'nothing changed, so nothing is read again');
       assert.equal(s.app.repo.setting('sync_invoices'), at);
+      assert.equal((await s.admin.post('/api/sync')).status, 200);
+      let state; do { state = (await s.admin.get('/api/sync')).data; } while (state.running);
+      assert.equal(state.percent, 100);
     } finally { await s.stop(); }
   });
 

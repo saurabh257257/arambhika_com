@@ -9,9 +9,10 @@ const digits = (v) => String(v || '').replace(/\D/g, '').slice(-10);
 const invoiceDoc = (d) => ({ kind: 'invoice', number: d.invoice_number, date: d.date, dueDate: d.due_date, total: d.total, balance: d.balance, status: d.status });
 const quoteDoc = (d) => ({ kind: 'quote', number: d.estimate_number, date: d.date, expiry: d.expiry_date, total: d.total, status: d.status });
 const orderDoc = (d) => ({ kind: 'order', number: d.salesorder_number, date: d.date, total: d.total, status: d.status });
-const ADDRESSES_PER_RUN = 10;
+// Zoho allows about 100 requests a minute, so a long list of addresses is read at a steady pace
+const ADDRESS_GAP_MS = 650;
 
-function createZoho(repo, { fetchFn = fetch, dc = 'in' } = {}) {
+function createZoho(repo, { fetchFn = fetch, dc = 'in', gap = ADDRESS_GAP_MS } = {}) {
   const accounts = 'https://accounts.zoho.' + dc, api = 'https://www.zohoapis.' + dc + '/books/v3';
   let access = null; // { token, until }
 
@@ -103,8 +104,8 @@ function createZoho(repo, { fetchFn = fetch, dc = 'in' } = {}) {
     }
   }
 
-  // ---- every minute: bring in what was added or changed in Zoho since the last run ----
-  let running = false, pauseUntil = 0;
+  // ---- when someone presses Refresh: bring in what was added or changed in Zoho since the last time ----
+  let progress = { running: false, percent: 0, step: '' };
   async function changed(path, key, name, query = {}) {
     const since = repo.setting('sync_' + name);
     const rows = await all(path, key, { ...query, ...(since ? { last_modified_time: since } : {}) }, 100);
@@ -113,34 +114,40 @@ function createZoho(repo, { fetchFn = fetch, dc = 'in' } = {}) {
     return { rows: since ? rows.filter((r) => !r.last_modified_time || Date.parse(r.last_modified_time) > Date.parse(since)) : rows, done: () => { if (newest) repo.setSetting('sync_' + name, newest); } };
   }
   async function sync() {
-    if (running || Date.now() < pauseUntil || !status().connected) return null;
-    running = true;
+    if (progress.running) return null;
+    if (!status().connected) return { error: NOT_CONNECTED };
+    const at = (percent, step) => { progress = { running: true, percent: Math.round(percent), step }; };
+    at(0, 'Reading customers');
     const out = { at: new Date().toISOString(), added: 0, updated: 0, skipped: 0, documents: 0, addresses: 0 };
     try {
+      // the four lists are the first 40 per cent, the addresses the other 60
       const contacts = await changed('/contacts', 'contacts', 'contacts', { contact_type: 'customer' });
       for (const c of contacts.rows) if (c.contact_type !== 'vendor') out[repo.syncContact(c)]++;
       contacts.done();
-      for (const [path, key, name, as] of [['/invoices', 'invoices', 'invoices', invoiceDoc], ['/estimates', 'estimates', 'estimates', quoteDoc], ['/salesorders', 'salesorders', 'salesorders', orderDoc]]) {
+      let step = 1;
+      for (const [path, key, name, as, label] of [['/invoices', 'invoices', 'invoices', invoiceDoc, 'invoices'], ['/estimates', 'estimates', 'estimates', quoteDoc, 'quotes'], ['/salesorders', 'salesorders', 'salesorders', orderDoc, 'sales orders']]) {
+        at(10 * step++, 'Reading ' + label);
         const list = await changed(path, key, name);
         for (const d of list.rows) if (repo.syncDoc(d.customer_id, as(d))) out.documents++;
         list.done();
       }
-      for (const c of repo.needAddress(ADDRESSES_PER_RUN)) {
-        try { repo.setAddress(c.mobile, (await get('/contacts/' + encodeURIComponent(c.zoho_id))).contact.billing_address); out.addresses++; } catch (e) { if (e.limited) throw e; repo.setAddress(c.mobile); }
+      const todo = repo.needAddress(100000);
+      for (let i = 0; i < todo.length; i++) {
+        at(40 + (60 * i) / todo.length, 'Reading addresses ' + (i + 1) + ' of ' + todo.length);
+        if (i && gap) await new Promise((r) => setTimeout(r, gap));
+        try { repo.setAddress(todo[i].mobile, (await get('/contacts/' + encodeURIComponent(todo[i].zoho_id))).contact.billing_address); out.addresses++; } catch (e) { if (e.limited) throw e; repo.setAddress(todo[i].mobile); }
       }
     } catch (e) {
       out.error = String(e.message || e).slice(0, 300);
-      if (e.limited) pauseUntil = Date.now() + 30 * 60 * 1000; // Zoho's request allowance: wait before trying again
-    } finally { running = false; }
+    }
     repo.setSetting('sync_status', JSON.stringify(out));
+    progress = { running: false, percent: out.error ? progress.percent : 100, step: '' };
     return out;
   }
-  let timer = null;
-  const start = (every = 60 * 1000) => { timer = setInterval(() => sync().catch(() => {}), every); timer.unref(); };
-  const stop = () => clearInterval(timer);
   const lastSync = () => { try { return JSON.parse(repo.setting('sync_status')); } catch (e) { return null; } };
+  const syncState = () => ({ ...progress, connected: status().connected, last: lastSync() });
 
-  return { status, begin, finish, disconnect, refresh, sync, start, stop, lastSync };
+  return { status, begin, finish, disconnect, refresh, sync, syncState, lastSync };
 }
 
 module.exports = { createZoho, SCOPES };

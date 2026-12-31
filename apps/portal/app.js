@@ -11,13 +11,12 @@ const { createZoho } = require('./lib/zoho');
 
 const safeEqual = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
-function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'in', startSync = false }) {
+function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'in', zohoGap }) {
   if (!adminPassword) throw new Error('ADMIN_PASSWORD is not set. Refusing to start without a login password.');
   const secret = sessionSecret || crypto.randomBytes(32).toString('hex');
   const repo = open(dataDir);
-  const zoho = createZoho(repo, { fetchFn: fetchFn || fetch, dc: zohoDc });
+  const zoho = createZoho(repo, { fetchFn: fetchFn || fetch, dc: zohoDc, gap: zohoGap });
   const ctx = { repo, zoho };
-  if (startSync) zoho.start();
 
   const app = express();
   app.set('trust proxy', 1);
@@ -105,6 +104,13 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
 
   const answer = (res, r, body) => (r.error ? res.status(r.status || 400).json({ error: r.error }) : res.json(body || { ok: true }));
   // ---- customers (view only, apart from refreshing from Zoho) ----
+  // Refresh from Zoho for all customers: starts in the background, and the page asks how far it has got
+  app.get('/api/sync', (req, res) => res.json(zoho.syncState()));
+  app.post('/api/sync', (req, res) => {
+    if (!zoho.status().connected) return res.status(400).json({ error: 'Zoho Books is not connected yet' });
+    zoho.sync().catch(() => {});
+    res.json(zoho.syncState());
+  });
   app.get('/api/customers', (req, res) => res.json({
     customers: repo.customers({ q: req.query.q, buyer: String(req.query.buyer || ''), state: String(req.query.state || '') }),
     options: { buyer_types: repo.BUYER_TYPES, states: repo.states() },
@@ -155,7 +161,6 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
 
   app.use((req, res) => (req.originalUrl.startsWith('/api/') ? res.status(404).json({ error: 'Not found' }) : res.status(404).type('text').send('Not found')));
   app.repo = repo; app.zoho = zoho;
-  app.on('close', () => zoho.stop());
   return app;
 }
 
