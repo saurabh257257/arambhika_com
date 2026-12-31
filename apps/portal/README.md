@@ -4,7 +4,7 @@ Customers only. The web pages show them; changes come from Claude through MCP.
 
 - **List:** search by name, mobile, company, city or anything in the log; filter by state and trader/OEM.
 - **Customer page:** details and address at the top, then three tabs: **Invoices**, **Quotes** (with sales orders) and **Log**.
-- **Members** (admin): one sign-in per person. **Zoho** (admin): connect Zoho Books. **Connect Claude:** the connector address.
+- **Sign-ins:** existing accounts keep working; there is no page for adding people or resetting passwords. **Zoho** (admin): connect Zoho Books. **Connect Claude:** the connector address.
 
 ## Zoho Books
 

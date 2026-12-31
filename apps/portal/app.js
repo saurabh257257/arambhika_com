@@ -1,5 +1,4 @@
-// The CRM: sign in, then view customers, what Zoho Books says about them, and their log. Only the admin can create members
-// and connect Zoho.
+// The CRM: sign in, then view customers, what Zoho Books says about them, and their log. Only the admin can connect Zoho.
 'use strict';
 const crypto = require('crypto');
 const path = require('path');
@@ -103,14 +102,7 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
 
   app.get('/api/me', (req, res) => res.json({ user: req.user, types: TYPES }));
 
-  // ---- members (admin page) ----
-  app.get('/api/members', requireAdmin, (req, res) => res.json({ members: repo.members(), activity: repo.activity(50) }));
   const answer = (res, r, body) => (r.error ? res.status(r.status || 400).json({ error: r.error }) : res.json(body || { ok: true }));
-  app.post('/api/members', requireAdmin, (req, res) => { const r = repo.createMember(req.body || {}, req.user.id); answer(res, r, { member: r.member }); });
-  app.post('/api/members/:id/password', requireAdmin, (req, res) => answer(res, repo.setPassword(req.params.id, (req.body || {}).password, req.user.id)));
-  app.delete('/api/members/:id', requireAdmin, (req, res) => { const r = repo.deleteMember(req.params.id, (req.body || {}).confirm, req.user.id); answer(res, r, r); });
-  app.patch('/api/members/:id', requireAdmin, (req, res) => answer(res, repo.setActive(req.params.id, !!(req.body || {}).active, req.user.id)));
-
   // ---- customers (view only, apart from refreshing from Zoho) ----
   app.get('/api/customers', (req, res) => res.json({
     customers: repo.customers({ q: req.query.q, buyer: String(req.query.buyer || ''), state: String(req.query.state || '') }),

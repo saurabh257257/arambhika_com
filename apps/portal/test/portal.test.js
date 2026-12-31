@@ -72,16 +72,16 @@ const connectZoho = async (s) => {
 };
 
 describe('crm', () => {
-  test('sign-in is required; only the admin manages members and Zoho; the removed parts are gone', async () => {
+  test('sign-in is required; only the admin manages Zoho; the removed parts are gone', async () => {
     const s = await boot();
     try {
       member(s);
       const anon = client(s.base), vikas = client(s.base);
       assert.equal((await anon.get('/api/customers')).status, 401);
       await vikas.post('/api/auth/login', { username: 'vikas', password: 'vikas-pass-1234' });
-      for (const u of ['/api/members', '/api/zoho']) assert.equal((await vikas.get(u)).status, 403, u);
+      assert.equal((await vikas.get('/api/zoho')).status, 403);
       assert.equal((await vikas.get('/zoho/callback?code=a')).status, 403);
-      for (const u of ['/api/vendors', '/api/items', '/api/uploads', '/api/people']) assert.equal((await s.admin.get(u)).status, 404, u);
+      for (const u of ['/api/members', '/api/vendors', '/api/items', '/api/uploads', '/api/people']) assert.equal((await s.admin.get(u)).status, 404, u);
       for (const u of ['/mcp/u/vikas', '/mcp/v2']) assert.equal((await s.admin.post(u, {})).status, 404, u);
       assert.equal((await anon.post('/mcp', {})).status, 401);
       const bad = await s.admin.get('/zoho/callback?code=abc&state=999999999999999.forged');

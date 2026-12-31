@@ -25,7 +25,6 @@
   function ago(iso) { if (!iso) return 'Never'; var d = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : d + ' days ago'; }
   function money(n) { return n == null || n === '' ? '' : '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
   function size(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
-  function randomPassword() { var a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789', out = '', b = new Uint32Array(14); crypto.getRandomValues(b); for (var i = 0; i < b.length; i++) out += a[b[i] % a.length]; return out; }
   function pill(t, tone) { return '<span class="pill ' + (tone || '') + '">' + esc(t) + '</span>'; }
   function facts(list) { return '<div class="facts">' + list.filter(function (f) { return f[1]; }).map(function (f) { return '<div class="fact"><small>' + esc(f[0]) + '</small><b>' + esc(f[1]) + '</b></div>'; }).join('') + '</div>'; }
   function debounce(input, fn) { var t; input.addEventListener('input', function () { clearTimeout(t); t = setTimeout(fn, 250); }); }
@@ -132,53 +131,12 @@
     });
   }
 
-  // ---------- members (admin only) ----------
-  function membersScreen() {
-    var my = seq;
-    return api('GET', '/api/members').then(function (r) {
-      if (my !== seq) return;
-      view.innerHTML = '<div class="card"><h2>Team members</h2><div class="muted">Create a person here and give them the username and password. They use these to sign in to the portal and to the MCP, and everything they change is saved under their name.</div>' +
-        '<form id="mk" class="row"><label>Name<input name="name" maxlength="60" required></label><label>Username<input name="username" maxlength="40" autocapitalize="none" required></label><label>Password (10+ characters)<input name="password" id="pw" minlength="10" required></label><button class="btn ghost fit" id="gen" type="button">Generate</button><button class="btn fit" type="submit">Create member</button></form><div class="err" id="mkErr"></div><div id="shown"></div></div>' +
-        '<div class="card"><h3>Members (' + r.members.length + ')</h3>' + (r.members.length ? '<table><thead><tr><th>Name</th><th>Username</th><th></th></tr></thead><tbody>' + r.members.map(function (m) {
-          return '<tr><td><b>' + esc(m.name) + '</b> ' + (m.active ? '' : '<span class="pill off">Switched off</span>') + '</td><td>' + esc(m.username) + '</td><td style="text-align:right"><button class="btn ghost sm" data-setpw="' + m.id + '" data-name="' + esc(m.name) + '" type="button">Set password</button> <button class="btn ghost sm" data-pw="' + m.id + '" data-name="' + esc(m.name) + '" type="button">Generate new</button> <button class="btn ghost sm" data-act="' + m.id + '" data-on="' + (m.active ? 0 : 1) + '" type="button">' + (m.active ? 'Switch off' : 'Switch on') + '</button> <button class="btn ghost sm danger" data-delm="' + m.id + '" data-name="' + esc(m.name) + '" data-user="' + esc(m.username) + '" type="button">Delete</button></td></tr>';
-        }).join('') + '</tbody></table>' : '<div class="empty">No members yet.</div>') + '</div>' +
-        '<div class="card"><h3>Recent changes</h3>' + (r.activity.length ? r.activity.map(function (a) { return '<div class="muted"><b>' + esc(a.who) + '</b> ' + esc(a.action) + ' &middot; ' + when(a.at) + '</div>'; }).join('') : '<div class="muted">Nothing yet.</div>') + '</div>';
-      $('gen').addEventListener('click', function () { $('pw').value = randomPassword(); });
-      $('mk').addEventListener('submit', function (e) {
-        e.preventDefault(); var f = e.target; $('mkErr').textContent = '';
-        var pw = f.password.value, un = f.username.value;
-        api('POST', '/api/members', { name: f.name.value, username: un, password: pw }).then(function () {
-          return membersScreen().then(function () { $('shown').innerHTML = '<div class="card" style="background:#f0fdfa;border-color:#99f6e4"><b>Created. Share these with ' + esc(f.name.value) + ' now, the password will not be shown again.</b><div>Username: <b>' + esc(un) + '</b></div><div>Password: <b>' + esc(pw) + '</b></div></div>'; });
-        }).catch(function (x) { $('mkErr').textContent = x.message; });
-      });
-      view.addEventListener('click', onMembersClick);
-    });
-  }
-  function onMembersClick(e) {
-    var sp = e.target.closest('[data-setpw]'), dm = e.target.closest('[data-delm]');
-    if (sp) {
-      var typed = window.prompt('Type the new password for ' + sp.dataset.name + ' (at least 10 characters). Their old password stops working.');
-      if (typed == null) return;
-      if (typed.length < 10) { toast('The password needs at least 10 characters'); return; }
-      api('POST', '/api/members/' + sp.dataset.setpw + '/password', { password: typed }).then(function () { return membersScreen(); }).then(function () { $('shown').innerHTML = '<div class="card" style="background:#f0fdfa;border-color:#99f6e4"><b>Password set for ' + esc(sp.dataset.name) + '.</b> Share it with them now: <b>' + esc(typed) + '</b></div>'; window.scrollTo(0, 0); }).catch(fail); return;
-    }
-    if (dm) {
-      var ok = window.prompt('Delete ' + dm.dataset.name + '?\nThey can no longer sign in and disappear from every list. What they did before keeps their name.\n\nTo confirm, type their username (' + dm.dataset.user + '):');
-      if (ok == null) return;
-      api('DELETE', '/api/members/' + dm.dataset.delm, { confirm: ok.trim() }).then(function () { toast(dm.dataset.name + ' deleted'); return membersScreen(); }).catch(fail); return;
-    }
-    var p = e.target.closest('[data-pw]'), a = e.target.closest('[data-act]');
-    if (p) { var pw = randomPassword(); if (!window.confirm('Set a new password for ' + p.dataset.name + '? Their old password stops working.')) return;
-      api('POST', '/api/members/' + p.dataset.pw + '/password', { password: pw }).then(function () { return membersScreen(); }).then(function () { $('shown').innerHTML = '<div class="card" style="background:#f0fdfa;border-color:#99f6e4"><b>New password for ' + esc(p.dataset.name) + ' (shown once):</b> <b>' + esc(pw) + '</b></div>'; window.scrollTo(0, 0); }).catch(fail); return; }
-    if (a) api('PATCH', '/api/members/' + a.dataset.act, { active: a.dataset.on === '1' }).then(function () { toast(a.dataset.on === '1' ? 'Switched on' : 'Switched off'); return membersScreen(); }).catch(fail);
-  }
-
   // ---------- connect Claude: one address for everyone ----------
   function connectionScreen() {
     var url = location.origin + '/mcp';
     view.innerHTML = '<div class="card"><h2>Connect Claude</h2><ol><li>In Claude, open <b>Settings, Connectors, Add custom connector</b>.</li><li>Name: <b>Arambhika CRM</b></li><li>Address: <b>' + esc(url) + '</b> <button class="btn sm" data-copy="' + esc(url) + '" type="button">Copy</button></li>' +
       '<li>A sign-in page opens. Type your own CRM <b>username and password</b>, so what you save carries your name.</li><li>Check: ask Claude <i>"who am I on the CRM?"</i></li></ol>' +
-      (me.role === 'admin' ? '<div class="muted small">The admin sign-in cannot connect Claude. Create a member for yourself under Members.</div>' : '') + '</div>';
+      (me.role === 'admin' ? '<div class="muted small">The admin sign-in cannot connect Claude. Use your own username and password.</div>' : '') + '</div>';
     return Promise.resolve();
   }
   view.addEventListener('click', function (e) { var cp = e.target.closest('[data-copy]'); if (cp && navigator.clipboard) navigator.clipboard.writeText(cp.dataset.copy).then(function () { toast('Copied'); }); });
@@ -186,15 +144,15 @@
   // ---------- shell ----------
   function drawTabs() {
     var base = (location.hash.replace(/^#/, '') || 'customers').split('/')[0]; if (base === 'customer') base = 'customers';
-    var list = [['customers', 'Customers']].concat(me.role === 'admin' ? [['members', 'Members'], ['zoho', 'Zoho']] : []).concat([['connection', 'Connect Claude']]);
+    var list = [['customers', 'Customers']].concat(me.role === 'admin' ? [['zoho', 'Zoho']] : []).concat([['connection', 'Connect Claude']]);
     $('tabs').innerHTML = list.map(function (t) { return '<button class="tab' + (base === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '" type="button">' + esc(t[1]) + '</button>'; }).join('');
   }
   function route() {
     var h = location.hash.replace(/^#/, '') || 'customers', parts = h.split('/');
-    seq++; view.removeEventListener('click', onMembersClick);
+    seq++;
     drawTabs();
     var arg = decodeURIComponent(parts[1] || '');
-    var screen = parts[0] === 'customer' && arg ? customerScreen(arg) : parts[0] === 'connection' ? connectionScreen() : parts[0] === 'members' && me.role === 'admin' ? membersScreen() : parts[0] === 'zoho' && me.role === 'admin' ? zohoScreen(arg) : customersScreen();
+    var screen = parts[0] === 'customer' && arg ? customerScreen(arg) : parts[0] === 'connection' ? connectionScreen() : parts[0] === 'zoho' && me.role === 'admin' ? zohoScreen(arg) : customersScreen();
     screen.catch(function (e) { view.innerHTML = '<div class="card"><div class="err">' + esc(e.message) + '</div></div>'; });
   }
   $('tabs').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (!b) return; location.hash = b.dataset.tab; });
