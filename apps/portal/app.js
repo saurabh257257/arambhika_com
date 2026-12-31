@@ -11,12 +11,13 @@ const { createZoho } = require('./lib/zoho');
 
 const safeEqual = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
-function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'in' }) {
+function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'in', startSync = false }) {
   if (!adminPassword) throw new Error('ADMIN_PASSWORD is not set. Refusing to start without a login password.');
   const secret = sessionSecret || crypto.randomBytes(32).toString('hex');
   const repo = open(dataDir);
   const zoho = createZoho(repo, { fetchFn: fetchFn || fetch, dc: zohoDc });
   const ctx = { repo, zoho };
+  if (startSync) zoho.start();
 
   const app = express();
   app.set('trust proxy', 1);
@@ -123,7 +124,7 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
   });
   // ---- connecting Zoho Books (admin only). The keys are typed on the CRM page and kept in its database. ----
   const callback = (req) => req.protocol + '://' + req.get('host') + '/zoho/callback';
-  app.get('/api/zoho', requireAdmin, (req, res) => res.json({ ...zoho.status(), redirectUri: callback(req) }));
+  app.get('/api/zoho', requireAdmin, (req, res) => res.json({ ...zoho.status(), sync: zoho.lastSync(), redirectUri: callback(req) }));
   app.post('/api/zoho/connect', requireAdmin, (req, res) => {
     const clientId = String((req.body || {}).clientId || '').trim(), clientSecret = String((req.body || {}).clientSecret || '').trim();
     if (!/^[\w.]{10,100}$/.test(clientId) || !/^\w{10,100}$/.test(clientSecret)) return res.status(400).json({ error: 'Paste the Client ID and Client Secret from api-console.zoho.in' });
@@ -154,6 +155,7 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
 
   app.use((req, res) => (req.originalUrl.startsWith('/api/') ? res.status(404).json({ error: 'Not found' }) : res.status(404).type('text').send('Not found')));
   app.repo = repo; app.zoho = zoho;
+  app.on('close', () => zoho.stop());
   return app;
 }
 

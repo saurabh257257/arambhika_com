@@ -122,7 +122,8 @@
     return api('GET', '/api/zoho').then(function (z) {
       if (my !== seq) return;
       view.innerHTML = '<div class="card"><h2>Zoho Books</h2>' + (message ? '<div class="banner">' + esc(message) + '</div>' : '') +
-        '<div>' + (z.connected ? pill('Connected', 'ok') + ' ' + esc(z.organization) : pill('Not connected', 'off')) + '</div><div class="muted">The CRM only reads from Zoho Books: customers, invoices, quotes and sales orders.</div>' +
+        '<div>' + (z.connected ? pill('Connected', 'ok') + ' ' + esc(z.organization) : pill('Not connected', 'off')) + '</div><div class="muted">The CRM only reads from Zoho Books. New customers, invoices, quotes and sales orders are pulled every minute.</div>' +
+        (z.sync ? '<div class="muted small">Last pull ' + when(z.sync.at) + (z.sync.error ? '. Problem: ' + esc(z.sync.error) : ': ' + z.sync.added + ' new customers, ' + z.sync.documents + ' documents') + '</div>' : '') +
         '<ol class="small"><li>Open <b>api-console.zoho.in</b> and choose <b>Add Client</b>, then <b>Server-based Applications</b>.</li><li>Client name: <b>Arambhika CRM</b>. Homepage: <b>' + esc(location.origin) + '</b></li><li>Authorized Redirect URI: <b>' + esc(z.redirectUri) + '</b></li><li>Copy the Client ID and Client Secret into the boxes below and press Connect. Approve on the Zoho page.</li></ol>' +
         '<form id="zf" class="row"><label>Client ID<input name="clientId" value="' + esc(z.clientId) + '" required autocomplete="off"></label><label>Client Secret<input name="clientSecret" type="password" required autocomplete="off"></label><button class="btn fit" type="submit">Connect</button></form>' +
         (z.connected ? '<div><button class="btn ghost sm" id="zoff" type="button">Disconnect</button></div>' : '') + '</div>';
@@ -142,20 +143,29 @@
   view.addEventListener('click', function (e) { var cp = e.target.closest('[data-copy]'); if (cp && navigator.clipboard) navigator.clipboard.writeText(cp.dataset.copy).then(function () { toast('Copied'); }); });
 
   // ---------- shell ----------
-  function drawTabs() {
-    var base = (location.hash.replace(/^#/, '') || 'customers').split('/')[0]; if (base === 'customer') base = 'customers';
-    var list = [['customers', 'Customers']].concat(me.role === 'admin' ? [['zoho', 'Zoho']] : []).concat([['connection', 'Connect Claude']]);
-    $('tabs').innerHTML = list.map(function (t) { return '<button class="tab' + (base === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '" type="button">' + esc(t[1]) + '</button>'; }).join('');
+  // one screen, Customers. Everything else sits under Settings, top right.
+  function drawMenu() {
+    var list = [['customers', 'Customers']].concat(me.role === 'admin' ? [['zoho', 'Zoho Books']] : []).concat([['connection', 'Connect Claude']]);
+    $('menu').innerHTML = list.map(function (t) { return '<a href="#' + t[0] + '">' + esc(t[1]) + '</a>'; }).join('');
   }
+  function openMenu(on) { $('menu').hidden = !on; $('gear').setAttribute('aria-expanded', String(on)); }
+  $('gear').addEventListener('click', function (e) { e.stopPropagation(); openMenu($('menu').hidden); });
+  document.addEventListener('click', function () { openMenu(false); });
+  // the server pulls from Zoho every minute; the open screen redraws itself to match, unless someone is typing
+  setInterval(function () {
+    var page = (location.hash.replace(/^#/, '') || 'customers').split('/')[0];
+    if (document.hidden || /^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName) || (page !== 'customers' && page !== 'customer')) return;
+    var y = window.scrollY;
+    Promise.resolve(route()).then(function () { window.scrollTo(0, y); });
+  }, 60000);
   function route() {
     var h = location.hash.replace(/^#/, '') || 'customers', parts = h.split('/');
     seq++;
-    drawTabs();
+    drawMenu(); openMenu(false);
     var arg = decodeURIComponent(parts[1] || '');
     var screen = parts[0] === 'customer' && arg ? customerScreen(arg) : parts[0] === 'connection' ? connectionScreen() : parts[0] === 'zoho' && me.role === 'admin' ? zohoScreen(arg) : customersScreen();
-    screen.catch(function (e) { view.innerHTML = '<div class="card"><div class="err">' + esc(e.message) + '</div></div>'; });
+    return screen.catch(function (e) { view.innerHTML = '<div class="card"><div class="err">' + esc(e.message) + '</div></div>'; });
   }
-  $('tabs').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (!b) return; location.hash = b.dataset.tab; });
   // a row with data-go opens that page
   view.addEventListener('click', function (e) { if (e.target.closest('a, button, summary, select, input')) return; var g = e.target.closest('[data-go]'); if (g) location.hash = g.dataset.go; });
   $('out').addEventListener('click', function () { api('POST', '/api/auth/logout', {}).then(function () { location.replace('/login.html'); }); });

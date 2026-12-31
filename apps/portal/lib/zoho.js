@@ -6,6 +6,10 @@
 const SCOPES = ['contacts', 'invoices', 'estimates', 'salesorders', 'settings'].map((s) => 'ZohoBooks.' + s + '.READ').join(',');
 const NOT_CONNECTED = 'The CRM is not connected to Zoho Books yet. The admin connects it once, on the Zoho page of the CRM.';
 const digits = (v) => String(v || '').replace(/\D/g, '').slice(-10);
+const invoiceDoc = (d) => ({ kind: 'invoice', number: d.invoice_number, date: d.date, dueDate: d.due_date, total: d.total, balance: d.balance, status: d.status });
+const quoteDoc = (d) => ({ kind: 'quote', number: d.estimate_number, date: d.date, expiry: d.expiry_date, total: d.total, status: d.status });
+const orderDoc = (d) => ({ kind: 'order', number: d.salesorder_number, date: d.date, total: d.total, status: d.status });
+const ADDRESSES_PER_RUN = 10;
 
 function createZoho(repo, { fetchFn = fetch, dc = 'in' } = {}) {
   const accounts = 'https://accounts.zoho.' + dc, api = 'https://www.zohoapis.' + dc + '/books/v3';
@@ -27,12 +31,12 @@ function createZoho(repo, { fetchFn = fetch, dc = 'in' } = {}) {
     const org = repo.setting('zoho_org_id');
     const res = await fetchFn(api + path + '?' + new URLSearchParams({ ...(org ? { organization_id: org } : {}), ...query }), { headers: { Authorization: 'Zoho-oauthtoken ' + access.token } });
     const j = await res.json().catch(() => ({}));
-    if (!res.ok || j.code !== 0) throw new Error('Zoho Books: ' + (j.message || 'error ' + res.status));
+    if (!res.ok || j.code !== 0) throw Object.assign(new Error('Zoho Books: ' + (j.message || 'error ' + res.status)), { limited: res.status === 429 });
     return j;
   }
-  async function all(path, key, query) {
+  async function all(path, key, query, pages = 25) {
     const out = [];
-    for (let page = 1; page <= 25; page++) {
+    for (let page = 1; page <= pages; page++) {
       const j = await get(path, { ...query, page, per_page: 200 });
       out.push(...(j[key] || []));
       if (!j.page_context || !j.page_context.has_more_page) break;
@@ -50,6 +54,7 @@ function createZoho(repo, { fetchFn = fetch, dc = 'in' } = {}) {
     const j = await token({ grant_type: 'authorization_code', code, redirect_uri: redirectUri });
     if (!j.refresh_token) throw new Error('Zoho did not give a lasting token. Connect again.');
     repo.setSetting('zoho_refresh', j.refresh_token); repo.setSetting('zoho_org_id', ''); repo.setSetting('zoho_org_name', '');
+    for (const n of ['contacts', 'invoices', 'estimates', 'salesorders']) repo.setSetting('sync_' + n, '');
     const orgs = (await get('/organizations')).organizations || [];
     const org = orgs.find((o) => o.is_default_org) || orgs[0];
     if (!org) throw new Error('That Zoho login has no Books organisation.');
@@ -88,11 +93,7 @@ function createZoho(repo, { fetchFn = fetch, dc = 'in' } = {}) {
       if (!c) { repo.notInZoho(customer.mobile, by); return { found: false }; }
       const q = { customer_id: c.contact_id };
       const [invoices, quotes, orders] = [await all('/invoices', 'invoices', q), await all('/estimates', 'estimates', q), await all('/salesorders', 'salesorders', q)];
-      const docs = [
-        ...invoices.map((d) => ({ kind: 'invoice', number: d.invoice_number, date: d.date, dueDate: d.due_date, total: d.total, balance: d.balance, status: d.status })),
-        ...quotes.map((d) => ({ kind: 'quote', number: d.estimate_number, date: d.date, expiry: d.expiry_date, total: d.total, status: d.status })),
-        ...orders.map((d) => ({ kind: 'order', number: d.salesorder_number, date: d.date, total: d.total, status: d.status })),
-      ].filter((d) => d.number);
+      const docs = [...invoices.map(invoiceDoc), ...quotes.map(quoteDoc), ...orders.map(orderDoc)].filter((d) => d.number);
       const a = c.billing_address || {}, pin = String(a.zip || '').replace(/\s/g, '');
       const fields = { company: c.company_name, email: c.email, gstin: c.gst_no, address: [a.address, a.street2].filter(Boolean).join(', '), city: a.city, state: a.state, pincode: /^\d{6}$/.test(pin) ? pin : '' };
       const r = repo.saveZoho(customer.mobile, { contactId: c.contact_id, contactName: c.contact_name, fields, docs }, by);
@@ -102,7 +103,44 @@ function createZoho(repo, { fetchFn = fetch, dc = 'in' } = {}) {
     }
   }
 
-  return { status, begin, finish, disconnect, refresh };
+  // ---- every minute: bring in what was added or changed in Zoho since the last run ----
+  let running = false, pauseUntil = 0;
+  async function changed(path, key, name, query = {}) {
+    const since = repo.setting('sync_' + name);
+    const rows = await all(path, key, { ...query, ...(since ? { last_modified_time: since } : {}) }, 100);
+    let newest = since;
+    for (const r of rows) if (r.last_modified_time && (!newest || Date.parse(r.last_modified_time) > Date.parse(newest))) newest = r.last_modified_time;
+    return { rows: since ? rows.filter((r) => !r.last_modified_time || Date.parse(r.last_modified_time) >= Date.parse(since)) : rows, done: () => { if (newest) repo.setSetting('sync_' + name, newest); } };
+  }
+  async function sync() {
+    if (running || Date.now() < pauseUntil || !status().connected) return null;
+    running = true;
+    const out = { at: new Date().toISOString(), added: 0, updated: 0, skipped: 0, documents: 0, addresses: 0 };
+    try {
+      const contacts = await changed('/contacts', 'contacts', 'contacts', { contact_type: 'customer' });
+      for (const c of contacts.rows) if (c.contact_type !== 'vendor') out[repo.syncContact(c)]++;
+      contacts.done();
+      for (const [path, key, name, as] of [['/invoices', 'invoices', 'invoices', invoiceDoc], ['/estimates', 'estimates', 'estimates', quoteDoc], ['/salesorders', 'salesorders', 'salesorders', orderDoc]]) {
+        const list = await changed(path, key, name);
+        for (const d of list.rows) if (repo.syncDoc(d.customer_id, as(d))) out.documents++;
+        list.done();
+      }
+      for (const c of repo.needAddress(ADDRESSES_PER_RUN)) {
+        try { repo.setAddress(c.mobile, (await get('/contacts/' + encodeURIComponent(c.zoho_id))).contact.billing_address); out.addresses++; } catch (e) { if (e.limited) throw e; repo.setAddress(c.mobile); }
+      }
+    } catch (e) {
+      out.error = String(e.message || e).slice(0, 300);
+      if (e.limited) pauseUntil = Date.now() + 30 * 60 * 1000; // Zoho's request allowance: wait before trying again
+    } finally { running = false; }
+    repo.setSetting('sync_status', JSON.stringify(out));
+    return out;
+  }
+  let timer = null;
+  const start = (every = 60 * 1000) => { timer = setInterval(() => sync().catch(() => {}), every); timer.unref(); };
+  const stop = () => clearInterval(timer);
+  const lastSync = () => { try { return JSON.parse(repo.setting('sync_status')); } catch (e) { return null; } };
+
+  return { status, begin, finish, disconnect, refresh, sync, start, stop, lastSync };
 }
 
 module.exports = { createZoho, SCOPES };

@@ -21,7 +21,7 @@ function client(base) {
 
 // a pretend Zoho Books with one customer contact (mobile typed with spaces), and a vendor on another number
 function zohoBooks() {
-  const state = { calls: [], failInvoices: false, invoices: [{ invoice_number: 'INV-1', date: '2026-11-01', due_date: '2026-11-15', total: 20000, balance: 5000, status: 'overdue' }] };
+  const state = { calls: [], failInvoices: false, contacts: [], invoices: [{ invoice_number: 'INV-1', date: '2026-11-01', due_date: '2026-11-15', total: 20000, balance: 5000, status: 'overdue' }] };
   const contact = { contact_id: 'z1', contact_name: 'Rao Traders', contact_type: 'customer', company_name: 'Rao Traders Pvt Ltd', email: 'rao@example.com', gst_no: '27ABCDE1234F1Z5', contact_persons: [{ mobile: '+91 98111 22233' }], billing_address: { address: '12 MG Road', street2: 'Camp', city: 'Pune', state: 'Maharashtra', zip: '411001' } };
   state.fetch = async (url, opts = {}) => {
     const u = new URL(url), reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
@@ -29,7 +29,7 @@ function zohoBooks() {
     if (u.pathname === '/oauth/v2/token') return reply({ access_token: 'at', refresh_token: 'rt', expires_in: 3600 });
     const p = u.pathname.replace('/books/v3', ''), ok = (o) => reply({ code: 0, ...o });
     if (p === '/organizations') return ok({ organizations: [{ organization_id: '60001', name: 'Arambhika', is_default_org: true }] });
-    if (p === '/contacts') return ok({ contacts: u.searchParams.get('search_text') === 'Mr Rao' ? [{ contact_id: 'z1' }] : [] });
+    if (p === '/contacts') return ok({ contacts: u.searchParams.get('search_text') === 'Mr Rao' ? [{ contact_id: 'z1' }] : u.searchParams.get('contact_type') === 'customer' && !u.searchParams.get('phone_contains') && !u.searchParams.get('search_text') ? state.contacts : [], page_context: { has_more_page: false } });
     if (p === '/contacts/z1') return ok({ contact });
     if (p === '/invoices') return state.failInvoices ? reply({ code: 57, message: 'You are not authorized' }, 401) : ok({ invoices: state.invoices, page_context: { has_more_page: false } });
     if (p === '/estimates') return ok({ estimates: [{ estimate_number: 'EST-1', date: '2026-12-01', expiry_date: '2027-01-01', total: 8000, status: 'accepted' }] });
@@ -128,6 +128,24 @@ describe('crm', () => {
       const page = (await s.admin.get('/api/customers/9811122233')).data;
       assert.equal(page.docs.quotes[0].number, 'EST-1'); assert.equal(page.zoho, true);
       assert.equal((await s.admin.del('/api/customers/9811122233', { confirm: '9811122233' })).status, 200);
+    } finally { await s.stop(); }
+  });
+
+  test('the minute sync adds new customers from Zoho, fills their address and brings their documents, once', async () => {
+    const s = await boot();
+    try {
+      assert.equal(await s.app.zoho.sync(), null, 'nothing happens before Zoho is connected');
+      await connectZoho(s);
+      const at = '2026-12-30T10:00:00+0530';
+      s.zoho.contacts = [{ contact_id: 'z1', contact_name: 'Rao Traders', contact_type: 'customer', mobile: '98111 22233', company_name: 'Rao Traders Pvt Ltd', last_modified_time: at }, { contact_id: 'z2', contact_name: 'No Phone', contact_type: 'customer', last_modified_time: at }];
+      s.zoho.invoices = [{ customer_id: 'z1', invoice_number: 'INV-1', total: 100, balance: 100, status: 'sent', last_modified_time: at }, { customer_id: 'unknown', invoice_number: 'INV-2', last_modified_time: at }];
+      const r = await s.app.zoho.sync();
+      assert.deepEqual([r.added, r.skipped, r.documents, r.addresses, r.error], [1, 1, 1, 1, undefined]);
+      const c = s.app.repo.customer('9811122233');
+      assert.equal(c.name, 'Rao Traders'); assert.equal(c.city, 'Pune'); assert.equal(s.app.repo.zohoDocs(c.mobile).invoices.length, 1);
+      const again = await s.app.zoho.sync();
+      assert.deepEqual([again.added, again.addresses], [0, 1], 'no second customer; the changed contact has its address read again');
+      assert.equal(s.app.repo.setting('sync_invoices'), at);
     } finally { await s.stop(); }
   });
 

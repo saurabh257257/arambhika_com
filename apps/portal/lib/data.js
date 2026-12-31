@@ -166,6 +166,37 @@ module.exports = function data({ get, all, run, audit, plain, dataDir, tx }) {
       run("UPDATE customers SET zoho_status = 'not_created', zoho_id = '', zoho_contact = '', zoho_checked_at = ? WHERE mobile = ?", now(), m);
       audit(by, c.name + ' was not found in Zoho Books');
     },
+    // ---- the every-minute sync: what changed in Zoho Books ----
+    // a customer contact: update the customer it belongs to, or add them if their mobile number is new. Without a mobile it is skipped.
+    syncContact(z) {
+      const m = mobile(z.mobile) || mobile(z.phone);
+      let c = get('SELECT * FROM customers WHERE zoho_id = ?', String(z.contact_id)) || (m && get('SELECT * FROM customers WHERE mobile = ?', m));
+      if (!c && !m) return 'skipped';
+      const t = now(), company = clean(z.company_name, 100), email = clean(z.email, 100), gstin = clean(z.gst_no, 15);
+      if (!c) {
+        run('INSERT INTO customers (mobile, name, company, email, gstin, zoho_status, zoho_id, zoho_contact, zoho_checked_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          m, clean(z.contact_name, 100) || company || m, company, email, gstin, 'created', String(z.contact_id), clean(z.contact_name, 100), t, clean(z.created_time, 30) ? new Date(z.created_time).toISOString() : t, t);
+        return 'added';
+      }
+      run("UPDATE customers SET company = ?, email = ?, gstin = ?, zoho_status = 'created', zoho_id = ?, zoho_contact = ?, zoho_detail = 0, zoho_checked_at = ? WHERE mobile = ?", company || c.company, email || c.email, gstin || c.gstin, String(z.contact_id), clean(z.contact_name, 100), t, c.mobile);
+      return 'updated';
+    },
+    // the address is only in the single-contact read, so it is filled in a few customers at a time
+    needAddress: (limit) => all("SELECT mobile, zoho_id FROM customers WHERE zoho_id != '' AND zoho_detail = 0 ORDER BY updated_at DESC LIMIT ?", limit).map(plain),
+    setAddress(m, a = {}) {
+      const pin = String(a.zip || '').replace(/\s/g, '');
+      const v = { address: clean([a.address, a.street2].filter(Boolean).join(', '), 300), city: clean(a.city, 60), state: clean(a.state, 60), pincode: /^\d{6}$/.test(pin) ? pin : '' };
+      const cols = Object.keys(v).filter((k) => v[k]);
+      run('UPDATE customers SET ' + cols.map((k) => k + ' = ?, ').join('') + 'zoho_detail = 1 WHERE mobile = ?', ...cols.map((k) => v[k]), m);
+    },
+    // an invoice, quote or sales order that was added or changed
+    syncDoc(contactId, d) {
+      const c = get('SELECT mobile FROM customers WHERE zoho_id = ?', String(contactId || ''));
+      if (!c || !d.number) return false;
+      run('INSERT OR REPLACE INTO zoho_docs (customer_mobile, kind, number, date, due_date, expiry, total, balance, status, synced_at, synced_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        c.mobile, d.kind, clean(d.number, 40), d.date || null, d.dueDate || null, d.expiry || null, Number(d.total) || 0, Number(d.balance) || 0, clean(d.status, 30), now(), 'sync');
+      return true;
+    },
     zohoDocs(m0) {
       const rows = all('SELECT kind, number, date, due_date AS dueDate, expiry, total, balance, status FROM zoho_docs WHERE customer_mobile = ? ORDER BY date DESC, number DESC', mobile(m0)).map(plain);
       const of = (kind) => rows.filter((r) => r.kind === kind);

@@ -90,6 +90,7 @@ function simplify(db, dataDir) {
       SELECT customer_mobile, kind, number, date, due_date, expiry, total, balance, status, synced_at, synced_by FROM books_docs; DROP TABLE books_docs;`);
   }
   if (!db.prepare('PRAGMA table_info(customers)').all().some((c) => c.name === 'zoho_id')) db.exec("ALTER TABLE customers ADD COLUMN zoho_id TEXT NOT NULL DEFAULT ''");
+  if (!db.prepare('PRAGMA table_info(customers)').all().some((c) => c.name === 'zoho_detail')) db.exec('ALTER TABLE customers ADD COLUMN zoho_detail INTEGER NOT NULL DEFAULT 0');
   if (!['vendors', 'items', 'attachments', 'up_files', 'up_folders'].some(has)) return;
   if (has('attachments')) for (const a of db.prepare('SELECT id FROM attachments').all()) fs.rmSync(path.join(dataDir, 'files', String(a.id)), { force: true });
   db.exec(['vendor_offers', 'vendor_items', 'notes', 'attachments', 'vendors', 'items', 'up_files', 'up_folders'].map((t) => 'DROP TABLE IF EXISTS ' + t + ';').join(' '));
