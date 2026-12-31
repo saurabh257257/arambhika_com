@@ -112,7 +112,7 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
     res.json(zoho.syncState());
   });
   app.get('/api/customers', (req, res) => res.json({
-    customers: repo.customers({ q: req.query.q, buyer: String(req.query.buyer || ''), state: String(req.query.state || '') }),
+    customers: repo.customers({ q: req.query.q, buyer: String(req.query.buyer || ''), state: String(req.query.state || ''), sort: String(req.query.sort || '') }),
     options: { buyer_types: repo.BUYER_TYPES, states: repo.states() },
   }));
   app.get('/api/customers/:mobile', (req, res) => {

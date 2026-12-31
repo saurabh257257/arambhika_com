@@ -107,7 +107,7 @@ module.exports = function data({ get, all, run, audit, plain, dataDir, tx }) {
       return { file: f };
     },
     // search looks at names, companies, places, what they want, and the text of everything that happened with them
-    customers({ q, buyer, state } = {}) {
+    customers({ q, buyer, state, sort } = {}) {
       const where = [], args = [];
       const term = clean(q, 60).toLowerCase(), dg = String(q || '').replace(/\D/g, '');
       if (term) {
@@ -120,12 +120,21 @@ module.exports = function data({ get, all, run, audit, plain, dataDir, tx }) {
       }
       if (state) { where.push('lower(c.state) = ?'); args.push(String(state).toLowerCase()); }
       if (buyer) { where.push('c.buyer_type = ?'); args.push(buyer); }
-      return all(`SELECT c.*, cb.name AS created_by_name,
+      const rows = all(`SELECT c.*, cb.name AS created_by_name,
+          (SELECT MAX(date) FROM zoho_docs d WHERE d.customer_mobile = c.mobile AND d.kind = 'invoice') AS last_invoice,
+          (SELECT MAX(date) FROM zoho_docs d WHERE d.customer_mobile = c.mobile AND d.kind = 'quote') AS last_quote,
+          (SELECT MAX(date) FROM zoho_docs d WHERE d.customer_mobile = c.mobile) AS last_doc,
+          (SELECT COALESCE(SUM(balance), 0) FROM zoho_docs d WHERE d.customer_mobile = c.mobile AND d.kind = 'invoice' AND d.status NOT IN ('void', 'draft')) AS due,
           (SELECT COUNT(*) FROM interactions i WHERE i.customer_mobile = c.mobile) AS interactions,
           (SELECT MAX(at) FROM interactions i WHERE i.customer_mobile = c.mobile) AS last_at,
           (SELECT MIN(next_date) FROM interactions i WHERE i.customer_mobile = c.mobile AND next_date >= ?) AS next_follow_up,
           (SELECT next_date FROM interactions i WHERE i.customer_mobile = c.mobile ORDER BY at DESC, rowid DESC LIMIT 1) AS latest_next
-        FROM customers c LEFT JOIN members cb ON cb.id = c.created_by ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY COALESCE(last_at, c.created_at) DESC`, new Date().toISOString().slice(0, 10), ...args).map(plain);
+        FROM customers c LEFT JOIN members cb ON cb.id = c.created_by ${where.length ? 'WHERE ' + where.join(' AND ') : ''} `, new Date().toISOString().slice(0, 10), ...args).map(plain);
+      // "last updated" is the newest of: a change to the customer, a log entry, or a document from Zoho
+      for (const r of rows) r.last_update = [r.updated_at, r.last_at, r.last_doc].filter(Boolean).sort().pop() || r.created_at;
+      const newest = (k) => (a, b) => String(b[k] || '').localeCompare(String(a[k] || '')) || a.name.localeCompare(b.name);
+      const by = { invoice: newest('last_invoice'), quote: newest('last_quote'), log: newest('last_at'), due: (a, b) => b.due - a.due || a.name.localeCompare(b.name), name: (a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) };
+      return rows.sort(by[sort] || newest('last_update'));
     },
     customer(m0) {
       const m = mobile(m0); if (!m) return null;

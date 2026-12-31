@@ -139,7 +139,7 @@ describe('crm', () => {
       await connectZoho(s);
       const at = '2026-12-30T10:00:00+0530';
       s.zoho.contacts = [{ contact_id: 'z1', contact_name: 'Rao Traders', contact_type: 'customer', mobile: '98111 22233', company_name: 'Rao Traders Pvt Ltd', last_modified_time: at }, { contact_id: 'z2', contact_name: 'No Phone', contact_type: 'customer', last_modified_time: at }];
-      s.zoho.invoices = [{ customer_id: 'z1', invoice_number: 'INV-1', total: 100, balance: 100, status: 'sent', last_modified_time: at }, { customer_id: 'unknown', invoice_number: 'INV-2', last_modified_time: at }];
+      s.zoho.invoices = [{ customer_id: 'z1', invoice_number: 'INV-1', date: '2026-12-30', total: 100, balance: 100, status: 'sent', last_modified_time: at }, { customer_id: 'unknown', invoice_number: 'INV-2', last_modified_time: at }];
       const r = await s.app.zoho.sync();
       assert.deepEqual([r.added, r.skipped, r.documents, r.addresses, r.error], [1, 1, 1, 1, undefined]);
       const c = s.app.repo.customer('9811122233');
@@ -150,6 +150,12 @@ describe('crm', () => {
       assert.equal((await s.admin.post('/api/sync')).status, 200);
       let state; do { state = (await s.admin.get('/api/sync')).data; } while (state.running);
       assert.equal(state.percent, 100);
+      s.app.repo.syncContact({ contact_id: 'z3', contact_name: 'Aaron', mobile: '9000000002' });
+      const order = async (qs) => (await s.admin.get('/api/customers?' + qs)).data.customers.map((x) => x.name);
+      assert.deepEqual(await order('sort=name'), ['Aaron', 'Rao Traders']);
+      assert.deepEqual(await order('sort=invoice'), ['Rao Traders', 'Aaron']);
+      assert.deepEqual(await order('sort=due'), ['Rao Traders', 'Aaron']);
+      assert.deepEqual(await order('sort=name&q=aaron'), ['Aaron'], 'sorting keeps the filters');
     } finally { await s.stop(); }
   });
 

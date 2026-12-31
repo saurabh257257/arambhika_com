@@ -36,27 +36,29 @@
   function typePill(t) { return t === 'trader' ? '<span class="pill trader">Trader</span>' : t === 'oem' ? '<span class="pill oem">OEM</span>' : ''; }
   function zohoChip(c) { return c.zoho_status === 'created' ? '<span class="pill ok">In Zoho</span>' : c.zoho_status === 'not_created' ? '<span class="pill off">Not in Zoho</span>' : '<span class="pill grey">Zoho ?</span>'; }
 
-  var listState = { q: '', buyer: '', state: '' };
+  var listState = { q: '', buyer: '', state: '', sort: '' };
+  var SORTS = [['', 'Last updated'], ['invoice', 'Latest invoice'], ['quote', 'Latest quote'], ['due', 'Amount to collect'], ['log', 'Latest log'], ['name', 'Name A to Z']];
   function customersScreen() {
     var my = seq;
-    var qs = ['q', 'buyer', 'state'].map(function (k) { return k + '=' + encodeURIComponent(listState[k]); }).join('&');
+    var qs = ['q', 'buyer', 'state', 'sort'].map(function (k) { return k + '=' + encodeURIComponent(listState[k]); }).join('&');
     return api('GET', '/api/customers?' + qs).then(function (r) {
       if (my !== seq) return;
       var rows = r.customers, opt = r.options;
       view.innerHTML = '<div class="card"><div class="between"><h2>Customers</h2><div><span class="muted">' + rows.length + ' shown</span> <button class="btn sm" id="syncBtn" type="button">&#8635; Refresh from Zoho</button></div></div><div id="syncBox"></div>' +
         '<div class="row"><label>Search<input id="q" value="' + esc(listState.q) + '" placeholder="Name, mobile, company, city, anything in their log"></label>' +
         '<label>State<select id="st"><option value="">All states</option>' + opt.states.map(function (s) { return '<option value="' + esc(s.state) + '"' + (listState.state.toLowerCase() === s.state.toLowerCase() ? ' selected' : '') + '>' + esc(s.state) + ' (' + s.n + ')</option>'; }).join('') + '</select></label>' +
-        '<label>Type<select id="buyer"><option value="">Trader or OEM</option>' + opt.buyer_types.filter(function (b) { return b !== 'unknown'; }).map(function (b) { return '<option value="' + b + '"' + (listState.buyer === b ? ' selected' : '') + '>' + nice(b) + '</option>'; }).join('') + '</select></label></div>' +
+        '<label>Type<select id="buyer"><option value="">Trader or OEM</option>' + opt.buyer_types.filter(function (b) { return b !== 'unknown'; }).map(function (b) { return '<option value="' + b + '"' + (listState.buyer === b ? ' selected' : '') + '>' + nice(b) + '</option>'; }).join('') + '</select></label>' +
+        '<label>Sort by<select id="sort">' + SORTS.map(function (o) { return '<option value="' + o[0] + '"' + (listState.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label></div>' +
         (rows.length ? '<div class="clist">' + rows.map(function (c) {
           return '<div class="srow" data-go="customer/' + c.mobile + '"><div class="smain">' + avatar(c.name) + '<div><b>' + esc(c.name) + '</b><div class="muted small">' + esc(c.company || '') + '</div><div class="cmeta">' + typePill(c.buyer_type) + ' ' + zohoChip(c) + '</div></div></div>' +
             '<div>' + esc([c.city, c.state].filter(Boolean).join(', ')) + '</div><div>' + esc(c.mobile) + '</div>' +
-            '<div class="muted small">' + (c.last_at ? 'Last log ' + ago(c.last_at).toLowerCase() : 'No log yet') + (c.next_follow_up ? '<div>Follow up ' + date(c.next_follow_up) + '</div>' : '') + '</div></div>';
+            '<div class="muted small">' + (c.last_invoice ? '<div>Invoice ' + date(c.last_invoice) + (c.due > 0 ? ' &middot; <b>' + money(c.due) + ' due</b>' : '') + '</div>' : '') + (c.last_quote ? '<div>Quote ' + date(c.last_quote) + '</div>' : '') + (c.last_at ? 'Last log ' + ago(c.last_at).toLowerCase() : 'No log yet') + (c.next_follow_up ? '<div>Follow up ' + date(c.next_follow_up) + '</div>' : '') + '</div></div>';
         }).join('') + '</div>' : '<div class="empty">No customers match.</div>') + '</div>';
       $('syncBtn').addEventListener('click', function () { $('syncBtn').disabled = true; api('POST', '/api/sync', {}).then(function (x) { showSync(x, true); }).catch(function (e) { $('syncBtn').disabled = false; fail(e); }); });
       api('GET', '/api/sync').then(function (x) { showSync(x, x.running); }).catch(function () {});
       var q = $('q');
       debounce(q, function () { listState.q = q.value; customersScreen().then(function () { var n = $('q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); });
-      [['st', 'state'], ['buyer', 'buyer']].forEach(function (p) { $(p[0]).addEventListener('change', function (e) { listState[p[1]] = e.target.value; customersScreen(); }); });
+      [['st', 'state'], ['buyer', 'buyer'], ['sort', 'sort']].forEach(function (p) { $(p[0]).addEventListener('change', function (e) { listState[p[1]] = e.target.value; customersScreen(); }); });
     });
   }
 
