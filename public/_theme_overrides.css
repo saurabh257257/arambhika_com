@@ -2997,3 +2997,59 @@ input:focus, select:focus, textarea:focus { border-color: var(--m-teal) !importa
 .pp-faq-item h3 { font-size: 0.95rem; margin: 0 0 4px; color: #12263f; }
 .pp-faq-item p { margin: 0; color: #475569; font-size: 0.92rem; line-height: 1.55; }
 .pp-fold > summary span { margin-right: auto; }
+
+/* premium and general use: premium gets a gold frame and a badge */
+.tier-switch { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin: 8px 0 4px; }
+.tier-label { font-size: 0.82rem; font-weight: 700; color: #5b6b7a; }
+.tier-btn { padding: 5px 14px; border-radius: 999px; border: 1.5px solid #cfdcd9; background: #fff; color: #0b6f62; font: inherit; font-size: 0.84rem; font-weight: 700; cursor: pointer; }
+.tier-btn.active { background: #0e8f7e; border-color: #0e8f7e; color: #fff; }
+.tier-btn-premium { border-color: #f59e0b; color: #92400e; }
+.tier-btn-premium.active { background: #f59e0b; border-color: #f59e0b; color: #3b2000; }
+.tier-badge, .tier-tag { display: inline-block; align-self: flex-start; padding: 2px 8px; border-radius: 999px; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.02em; }
+.tier-badge { background: linear-gradient(135deg, #f7df8e, #d9a520); color: #4a3200; }
+.tier-tag { background: #eef1f4; color: #5b6b7a; }
+.cat-grid > .prod-card.is-premium, .pp-rel.is-premium { border: 2px solid #f59e0b !important; box-shadow: 0 2px 8px rgba(184, 134, 11, 0.12) !important; }
+.cat-grid > .prod-card[hidden] { display: none !important; }
+.pp-grid.is-premium { border: 2px solid #f59e0b; border-radius: 14px; padding: 12px; box-shadow: 0 6px 20px rgba(184, 134, 11, 0.14); }
+.pp-upgrade { display: grid; gap: 2px; margin: 10px 0; padding: 10px 14px; border: 2px solid #f59e0b; border-radius: 10px; background: #fff8e3; color: #4a3200; text-decoration: none; }
+.pp-upgrade small { color: #8a6100; font-weight: 700; }
+
+/* the two grades must be told apart at a glance: a full-width band on every card, gold against grey */
+.prod-card[data-tier], .pp-rel { overflow: hidden; }
+.prod-card[data-tier]::before, .pp-rel::before { display: block; margin: -10px -10px 8px; padding: 7px 6px; text-align: center; font-size: 0.74rem; font-weight: 800; letter-spacing: 0.12em; }
+.prod-card[data-tier="premium"]::before, .pp-rel.is-premium::before { content: "\00a0"; background: transparent; color: transparent; }
+.prod-card[data-tier="premium"], .pp-rel.is-premium { position: relative; }
+.prod-card[data-tier="premium"]::after, .pp-rel.is-premium::after { content: "\2605  PREMIUM"; position: absolute; top: 0; right: 0; z-index: 2; padding: 4px 10px; background: #f59e0b; color: #3b2000; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.1em; border-radius: 0 0 0 10px; }
+.prod-card[data-tier="general"]::before, .pp-rel:not(.is-premium)::before { content: "GENERAL USE"; background: #e8ecf1; color: #556372; }
+.cat-grid > .prod-card.is-premium, .pp-rel.is-premium { border: 2px solid #f59e0b !important; border-radius: 10px !important; background: #fff !important; }
+.cat-grid > .prod-card[data-tier="general"] { border: 1px solid #cbd3dc !important; }
+.cat-grid .prod-card.is-premium .prod-btn { background: #0e8f7e !important; border-color: #0e8f7e !important; color: #fff !important; }
+.prod-card.is-premium .prod-price { color: #5c4300; }
+.prod-card .tier-badge, .prod-card .tier-tag, .pp-rel .tier-badge, .pp-rel .tier-tag { display: none; }
+.prod-card[data-tier] .wish-btn { top: 44px; }
+.prod-card[data-tier] .prod-flag { top: 40px; }
+.pp-info .tier-badge { font-size: 0.95rem; padding: 6px 16px; letter-spacing: 0.08em; }
+.pp-info .tier-tag { font-size: 0.85rem; padding: 5px 14px; }
+@media (max-width: 700px) { .prod-card[data-tier]::before { margin: -8px -8px 6px; } }
+
+/* social links in the footer */
+.site-footer .footer-social { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; }
+.site-footer .footer-social a { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 0.85rem; }
+.site-footer .footer-social svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+
+/* footer icons in their real colours: WhatsApp green, YouTube red, Instagram gradient, red map pins */
+.site-footer .footer-wa { display: inline-flex !important; align-items: center; gap: 8px; background: #25d366 !important; color: #06301a !important; }
+.site-footer .footer-wa:hover { background: #3ee07a !important; }
+.site-footer .footer-wa::before { content: ""; width: 18px; height: 18px; flex: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2306301a'%3E%3Cpath d='M12 2a10 10 0 0 0-8.600 15.100L2 22l5.050-1.320A10 10 0 1 0 12 2zm0 18.200a8.200 8.200 0 0 1-4.200-1.150l-.300-.180-3 .790.800-2.920-.200-.310A8.200 8.200 0 1 1 12 20.200zm4.500-6.140c-.250-.120-1.460-.720-1.680-.800s-.390-.120-.560.120-.640.800-.780.970-.290.180-.540.060a6.700 6.700 0 0 1-3.350-2.930c-.250-.430.250-.400.720-1.340.080-.160.040-.300-.020-.430s-.560-1.340-.760-1.840-.400-.420-.560-.430h-.470a.920.920 0 0 0-.660.310 2.800 2.800 0 0 0-.870 2.070c0 1.220.890 2.400 1.010 2.570s1.750 2.670 4.240 3.740c1.570.680 2.190.740 2.980.620.480-.070 1.460-.600 1.670-1.180s.210-1.070.140-1.180-.220-.160-.470-.280z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.site-footer .footer-social { align-items: center; gap: 10px; margin-top: 16px; }
+.site-footer .footer-social::before { content: "Follow us"; flex: 0 0 100%; color: #fff; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.site-footer .footer-social a { gap: 9px; padding: 6px 14px 6px 6px; border-radius: 999px; background: #fff; color: #17212b !important; text-decoration: none; transition: transform .15s ease; }
+.site-footer .footer-social a:hover { transform: translateY(-2px); text-decoration: none; }
+.site-footer .footer-social svg { width: 28px; height: 28px; border-radius: 50%; padding: 5px; box-sizing: border-box; fill: #fff; }
+.site-footer .footer-social a[href*="youtube.com"] svg { background: #ff0000; }
+.site-footer .footer-social a[href*="instagram.com"] svg { background: radial-gradient(circle at 30% 108%, #fdf497 0%, #fd5949 45%, #d6249f 60%, #285aeb 92%); }
+.site-footer .footer-line:has(.fi) { padding-left: 40px; min-height: 28px; }
+.site-footer .footer-line .fi { width: 28px; height: 28px; top: -3px; margin: 0; display: grid; place-items: center; border-radius: 50%; background: #fff; }
+.site-footer .footer-line .fi svg { width: 17px; height: 17px; fill: #ea4335; }
+.site-footer .footer-line:has(a[href^="tel:"]) .fi svg { fill: #16a34a; }
+.site-footer .footer-line:has(a[href^="mailto:"]) .fi svg { fill: #1a73e8; }
