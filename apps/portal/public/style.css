@@ -142,3 +142,4 @@ textarea { width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-rad
 details.doc[open] .dmore { visibility: hidden; }
 .dbody { padding: 8px 10px; }
 .dsum { text-align: right; margin-top: 8px; }
+.dbody th, .dbody td { padding-left: 6px; padding-right: 6px; } .dbody td:not(:first-child), .dbody th:not(:first-child) { white-space: nowrap; text-align: right; }
