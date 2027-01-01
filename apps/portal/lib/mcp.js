@@ -60,7 +60,8 @@ const PLANNER = [
       if (want && !list.length) return fail('No battery called "' + a.name + '"');
       const item = (id) => { const i = o.items[id]; return i ? { sku: i.sku, name: i.name, stock: i.stock, sale_moq: i.sale_moq } : 'ORPHAN'; };
       return text(list.map((b) => ({ battery: b.name, active: b.active, collection: b.collection || 'ORPHAN', target_packs: b.target, premium_percent: b.premium_percent, packs_standard: b.standard, packs_premium_first: b.premium, limited_by: b.standard_limit, sell_in_lots_of: b.lot,
-        parts: b.parts.map((p) => ({ part: p.name, qty_per_battery: p.qty, unit: p.unit, options: p.options.map((x) => ({ material: x.material || undefined, share_percent: x.share, general: item(x.general), premium: x.premium ? item(x.premium) : undefined })) })) }))); } },
+        not_available: b.premium_missing.length ? b.premium_missing : undefined,
+        parts: b.parts.map((p) => ({ part: p.name, tracked: p.tracked, qty_per_battery: p.qty, unit: p.unit, options: p.options.map((x) => ({ material: x.material || undefined, share_percent: x.share, category: (o.items[x.general] || o.items[x.premium] || {}).category?.name, general: item(x.general), premium: x.premium ? item(x.premium) : undefined })) })) }))); } },
   { name: 'item_history', description: 'Battery Planner: one item by SKU: stock, your notes, and every purchaser with price, comparison with ARB, buying MOQ and bill history.', inputSchema: obj({ sku: SKU }, ['sku']),
     run: (c, me, a) => out(c.planner.itemHistory(a.sku)) },
   { name: 'order_plan', description: 'Battery Planner: what to order, from the cheapest and second cheapest purchaser, to build a number of packs. Leave battery empty for all batteries at their targets.', inputSchema: obj({ battery: str('Battery name'), packs: num('Packs to build (default: its target)'), premium_percent: num('0 to 100') }),

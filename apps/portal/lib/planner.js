@@ -34,6 +34,8 @@ function createPlanner(repo) {
   const batteryCols = db.prepare('PRAGMA table_info(pl_batteries)').all().map((c) => c.name);
   if (!batteryCols.includes('active')) db.exec('ALTER TABLE pl_batteries ADD COLUMN active INTEGER NOT NULL DEFAULT 1');
   if (!batteryCols.includes('position')) db.exec('ALTER TABLE pl_batteries ADD COLUMN position INTEGER NOT NULL DEFAULT 0');
+  if (!db.prepare('PRAGMA table_info(pl_parts)').all().some((c) => c.name === 'tracked')) db.exec('ALTER TABLE pl_parts ADD COLUMN tracked INTEGER NOT NULL DEFAULT 1');
+  db.exec('CREATE TABLE IF NOT EXISTS pl_categories (sku TEXT PRIMARY KEY COLLATE NOCASE, name TEXT NOT NULL, parent TEXT NOT NULL DEFAULT \'\', rank INTEGER NOT NULL)');
   const get = (sql, ...a) => plain(db.prepare(sql).get(...a));
   const all = (sql, ...a) => db.prepare(sql).all(...a).map(plain);
   const run = (sql, ...a) => db.prepare(sql).run(...a);
@@ -83,6 +85,25 @@ function createPlanner(repo) {
   function keepItems(ids) {
     const keep = new Set(ids.map(String));
     for (const r of all('SELECT id, zoho_item_id FROM pl_items')) if (!keep.has(r.zoho_item_id)) run('UPDATE pl_items SET stock = 0 WHERE id = ?', r.id);
+  }
+
+  // ---------- from the online store ----------
+  // Zoho Books items have no category; the store's public product list has Zoho's category for each SKU, in the shop's order.
+  function saveCategories(list) {
+    return tx(() => {
+      run('DELETE FROM pl_categories');
+      let n = 0;
+      (list || []).forEach((c, rank) => { for (const p of c.products || []) { const sku = clean(p.SKU, 60), name = clean(c.name, 100); if (sku && name) { run('INSERT OR REPLACE INTO pl_categories (sku, name, parent, rank) VALUES (?, ?, ?, ?)', sku, name, clean(c.Parent, 100), rank); n++; } } });
+      return n;
+    });
+  }
+  // a premium item that the store does not list sits with its general twin (PXXX beside GXXX)
+  const categoryOf = (sku) => (sku && (get('SELECT name, parent, rank FROM pl_categories WHERE sku = ?', sku) || (/^p/i.test(sku) && get('SELECT name, parent, rank FROM pl_categories WHERE sku = ?', 'G' + sku.slice(1))))) || null;
+
+  // switch a part's tracking on or off: an untracked part is left out of counts and order plans
+  function track(partId, tracked) {
+    if (typeof tracked !== 'boolean') return { error: 'Say whether to track it' };
+    return run('UPDATE pl_parts SET tracked = ? WHERE id = ?', tracked ? 1 : 0, Number(partId)).changes ? { ok: true } : { error: 'Part not found', status: 404 };
   }
 
   // ---------- added through Claude ----------
@@ -151,6 +172,7 @@ function createPlanner(repo) {
         const oid = Number(run('INSERT INTO pl_options (part_id, material, share) VALUES (?, ?, ?)', pid, r.material, r.share).lastInsertRowid);
         for (const [grade, item] of r.slots) run('INSERT INTO pl_slots (option_id, grade, item_id) VALUES (?, ?, ?)', oid, grade, item);
       }
+      if (a.track != null) run('UPDATE pl_parts SET tracked = ? WHERE id = ?', a.track ? 1 : 0, pid);
       return { saved: true, battery: b.name, part: name, qty_per_battery: qty, unit, orphans: rows.filter((r) => !r.slots.some((s) => s[1])).map((r) => r.material || name) };
     });
   }
@@ -241,11 +263,11 @@ function createPlanner(repo) {
     const items = new Map();
     for (const r of all('SELECT * FROM pl_items WHERE id IN (SELECT item_id FROM pl_slots WHERE item_id IS NOT NULL)')) {
       items.set(r.id, { id: r.id, sku: r.sku, name: r.name, unit: r.unit, stock: r.stock, rate: r.rate, hsn: r.hsn, gst: r.gst, sale_moq: r.zoho_moq != null ? r.zoho_moq : r.sale_moq, zoho_item_id: r.zoho_item_id,
-        buyers: buyers(r.id), details: all('SELECT key AS name, value FROM pl_details WHERE item_id = ?', r.id) });
+        category: categoryOf(r.sku), buyers: buyers(r.id), details: all('SELECT key AS name, value FROM pl_details WHERE item_id = ?', r.id) });
     }
     const batteries = all('SELECT * FROM pl_batteries ORDER BY position, id').map((b) => ({
       id: b.id, active: !!b.active, name: b.name, collection: b.collection_name, collection_id: b.collection_id, target: b.target, premium_percent: b.premium_pct,
-      parts: all('SELECT * FROM pl_parts WHERE battery_id = ? ORDER BY id', b.id).map((p) => ({ name: p.name, qty: p.qty, unit: p.unit,
+      parts: all('SELECT * FROM pl_parts WHERE battery_id = ? ORDER BY id', b.id).map((p) => ({ id: p.id, tracked: !!p.tracked, name: p.name, qty: p.qty, unit: p.unit,
         options: all('SELECT * FROM pl_options WHERE part_id = ? ORDER BY id', p.id).map((o) => {
           const slots = all('SELECT * FROM pl_slots WHERE option_id = ?', o.id), of = (g) => slots.find((s) => s.grade === g);
           return { material: o.material, share: o.share, general: of('general') ? of('general').item_id : null, premium: of('premium') ? of('premium').item_id : null };
@@ -256,7 +278,7 @@ function createPlanner(repo) {
 
   const label = (p, o) => p.name + (o.material ? ' · ' + o.material : '');
   // the options that can be counted: mapped to at least one item, and taken by some customers
-  const counted = (b, items) => b.parts.flatMap((p) => p.options.map((o) => ({ p, o, per: p.qty * o.share / 100, g: items.get(o.general), pr: items.get(o.premium) }))).filter((x) => x.per > 0 && (x.g || x.pr));
+  const counted = (b, items) => b.parts.filter((p) => p.tracked).flatMap((p) => p.options.map((o) => ({ p, o, per: p.qty * o.share / 100, g: items.get(o.general), pr: items.get(o.premium) }))).filter((x) => x.per > 0 && (x.g || x.pr));
   const stockOf = (i) => (i ? Math.max(0, i.stock) : 0);
   const moqOf = (p, items) => Math.max(0, ...p.options.flatMap((o) => [o.general, o.premium]).map((id) => (items.get(id) && items.get(id).sale_moq) || 0));
 
@@ -265,19 +287,24 @@ function createPlanner(repo) {
     const packs = (stock) => (rows.length ? Math.min(...rows.map((x) => Math.floor(stock(x) / x.per + 1e-9))) : 0);
     const standard = packs((x) => stockOf(x.g)), premium = packs((x) => stockOf(x.g) + stockOf(x.pr));
     const limit = (n, stock) => { const x = rows.find((r) => Math.floor(stock(r) / r.per + 1e-9) === n); return x ? label(x.p, x.o) : ''; };
-    const lots = b.parts.map((p) => ({ part: p.name, packs: moqOf(p, items) ? Math.ceil(moqOf(p, items) / p.qty - 1e-9) : 0, moq: moqOf(p, items), unit: p.unit, qty: p.qty }));
+    const lots = b.parts.filter((p) => p.tracked).map((p) => ({ part: p.name, packs: moqOf(p, items) ? Math.ceil(moqOf(p, items) / p.qty - 1e-9) : 0, moq: moqOf(p, items), unit: p.unit, qty: p.qty }));
     const top = lots.reduce((a, x) => (x.packs > a.packs ? x : a), { packs: 0 });
     // how a premium-first build of the buildable packs draws on stock
     const draws = rows.map((x) => { const need = x.per * premium, fromPremium = Math.min(stockOf(x.pr), need); return { x, premium: fromPremium, general: need - fromPremium }; });
-    return { standard, premium, lot: Math.max(1, top.packs), lot_set_by: top.packs > 1 ? top : null, standard_limit: limit(standard, (x) => stockOf(x.g)), premium_limit: limit(premium, (x) => stockOf(x.g) + stockOf(x.pr)),
-      orphans: b.parts.flatMap((p) => p.options.filter((o) => !items.get(o.general) && !items.get(o.premium)).map((o) => label(p, o))),
+    // A pack count is only given when every tracked part is there for at least one pack
+    const wanted = b.parts.filter((p) => p.tracked).flatMap((p) => p.options.filter((o) => p.qty * o.share > 0).map((o) => ({ name: label(p, o), per: p.qty * o.share / 100, g: items.get(o.general), pr: items.get(o.premium) })));
+    const missing = (stock) => wanted.filter((x) => !(x.g || x.pr) || stock(x) < x.per - 1e-9).map((x) => x.name);
+    const standard_missing = missing((x) => stockOf(x.g)), premium_missing = missing((x) => stockOf(x.g) + stockOf(x.pr));
+    return { shown_standard: wanted.length && !standard_missing.length ? standard : null, shown_premium: wanted.length && !premium_missing.length ? premium : null, standard_missing, premium_missing,
+      standard, premium, lot: Math.max(1, top.packs), lot_set_by: top.packs > 1 ? top : null, standard_limit: limit(standard, (x) => stockOf(x.g)), premium_limit: limit(premium, (x) => stockOf(x.g) + stockOf(x.pr)),
+      orphans: b.parts.filter((p) => p.tracked).flatMap((p) => p.options.filter((o) => !items.get(o.general) && !items.get(o.premium)).map((o) => label(p, o))),
       draws, draw_list: draws.map((d) => ({ name: label(d.x.p, d.x.o), unit: d.x.p.unit, premium: up(d.premium, d.x.p.unit), general: up(d.general, d.x.p.unit), has_premium: !!d.x.pr })) };
   }
 
   // what is needed to make the planned packs, per item; premium share goes to the premium item, spare premium covers general need
   function needs(plans, items) {
     const want = new Map();
-    for (const { b, packs, premium } of plans) for (const p of b.parts) for (const o of p.options) {
+    for (const { b, packs, premium } of plans) for (const p of b.parts.filter((x) => x.tracked)) for (const o of p.options) {
       const g = items.get(o.general), pr = items.get(o.premium), total = up(p.qty * packs * o.share / 100 * (p.options.length > 1 ? 1.1 : 1), p.unit);
       if (!total) continue;
       const key = (o.general || 'none:' + label(p, o)) + '/' + (o.premium || '');
@@ -331,7 +358,7 @@ function createPlanner(repo) {
   function overview() {
     const { batteries, items } = load();
     return {
-      batteries: batteries.map((b) => { const { draws, ...f } = figures(b, items); return { ...b, ...f }; }),
+      batteries: batteries.map((b) => { const { draws, shown_standard, shown_premium, ...f } = figures(b, items); return { ...b, ...f, standard: shown_standard, premium: shown_premium }; }),
       items: Object.fromEntries(items), trading: trading(batteries.filter((b) => b.active), items),
       item_count: get('SELECT COUNT(*) AS n FROM pl_items').n, bill_lines: get('SELECT COUNT(*) AS n FROM pl_purchases').n,
     };
@@ -349,20 +376,20 @@ function createPlanner(repo) {
   // one row per battery, part, option, grade and purchaser, for the CSV download
   function exportRows() {
     const { batteries, items } = load();
-    const rows = [['Battery', 'Status', 'Zoho collection', 'Target packs', 'Premium %', 'Part', 'Qty per battery', 'Unit', 'Material', 'Share %', 'Grade', 'SKU', 'Zoho item', 'Stock', 'Sale MOQ', 'Purchaser', 'Price', 'Against ARB %', 'Buying MOQ', 'Delivery days', 'Last bought']];
+    const rows = [['Battery', 'Status', 'Zoho collection', 'Target packs', 'Premium %', 'Part', 'Qty per battery', 'Unit', 'Material', 'Share %', 'Grade', 'SKU', 'Zoho item', 'Stock', 'Sale MOQ', 'Purchaser', 'Price', 'Against ARB %', 'Buying MOQ', 'Delivery days', 'Last bought', 'Category', 'Tracked']];
     for (const b of batteries) for (const p of b.parts) for (const o of p.options) for (const grade of ['premium', 'general']) {
       if (grade === 'premium' && !o.premium) continue;
       const i = items.get(o[grade]);
       const head = [b.name, b.active ? 'Active' : 'Inactive', b.collection, b.target, b.premium_percent, p.name, p.qty, p.unit, o.material, o.share, grade, i ? i.sku : '', i ? i.name : 'ORPHAN', i ? i.stock : '', i && i.sale_moq != null ? i.sale_moq : ''];
       for (const s of i && i.buyers.length ? i.buyers : [null]) {
         const last = s && s.history[s.history.length - 1];
-        rows.push([...head, ...(s ? [s.name, s.price ?? 'to find out', s.vs_benchmark ?? '', s.buy_moq ?? '', s.days ?? '', last ? last.date : ''] : ['', '', '', '', '', ''])]);
+        rows.push([...head, ...(s ? [s.name, s.price ?? 'to find out', s.vs_benchmark ?? '', s.buy_moq ?? '', s.days ?? '', last ? last.date : ''] : ['', '', '', '', '', '']), i && i.category ? i.category.name : '', p.tracked ? 'Yes' : 'No']);
       }
     }
     return rows;
   }
 
-  return { upsertItem, saveBill, billSeen, markBill, keepBills, keepItems, saveBattery, arrange, savePart, linkSku, savePurchaser, saveQuote, saveItemDetails, remove, overview, orderPlan, findItems, itemHistory, exportRows };
+  return { upsertItem, saveBill, saveCategories, track, billSeen, markBill, keepBills, keepItems, saveBattery, arrange, savePart, linkSku, savePurchaser, saveQuote, saveItemDetails, remove, overview, orderPlan, findItems, itemHistory, exportRows };
 }
 
 module.exports = { createPlanner };

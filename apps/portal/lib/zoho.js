@@ -12,7 +12,7 @@ const orderDoc = (d) => ({ kind: 'order', number: d.salesorder_number, date: d.d
 // Zoho allows about 100 requests a minute, so a long list of addresses is read at a steady pace
 const ADDRESS_GAP_MS = 650;
 
-function createZoho(repo, { fetchFn = fetch, dc = 'in', gap = ADDRESS_GAP_MS } = {}) {
+function createZoho(repo, { fetchFn = fetch, dc = 'in', gap = ADDRESS_GAP_MS, catalogUrl = 'https://www.arambhika.com/products.json' } = {}) {
   const accounts = 'https://accounts.zoho.' + dc, api = 'https://www.zohoapis.' + dc + '/books/v3';
   let access = null; // { token, until }
 
@@ -184,6 +184,13 @@ function createZoho(repo, { fetchFn = fetch, dc = 'in', gap = ADDRESS_GAP_MS } =
       for (const i of items) store.upsertItem(i);
       store.keepItems(items.map((i) => i.item_id));
       out.items = items.length;
+      // categories come from the online store's public product list; without it the last ones are kept
+      try {
+        const res = await fetchFn(catalogUrl);
+        const list = res.ok ? (await res.json()).categories : null;
+        if (!list || !list.length) throw new Error('no categories');
+        store.saveCategories(list);
+      } catch (e) { out.categories_error = 'Categories could not be read from the store; the earlier ones are kept.'; }
       try {
         at(20, 'Reading purchase bills');
         const bills = await all('/bills', 'bills', {}, 100);

@@ -33,6 +33,7 @@ function zohoBooks() {
     state.calls.push((opts.method || 'GET') + ' ' + u.pathname);
     if (u.pathname === '/oauth/v2/token') return reply({ access_token: 'at', refresh_token: 'rt', expires_in: 3600 });
     const p = u.pathname.replace('/books/v3', ''), ok = (o) => reply({ code: 0, ...o });
+    if (u.pathname === '/products.json') return state.noStore ? reply({}, 500) : reply({ categories: [{ name: 'Cells', Parent: '', products: [{ SKU: 'CEL-1' }] }, { name: 'Glands', Parent: '', products: [{ SKU: 'PG7-PLA' }, { SKU: 'PG7-BRS' }] }] });
     if (p === '/items') return ok({ items: state.items, page_context: { has_more_page: false } });
     if (p === '/bills') return state.noBills ? reply({ code: 57, message: 'You are not authorized to perform this operation' }, 401) : ok({ bills: state.bills.map(({ line_items, ...b }) => b), page_context: { has_more_page: false } });
     if (p.startsWith('/bills/')) return ok({ bill: state.bills.find((b) => b.bill_id === p.slice(7)) });
@@ -243,7 +244,17 @@ describe('crm', () => {
 
       const [b] = await c.tool('get_battery', {});
       // cells: 1000 general + 560 premium at 10 each; brass: 20 at 0.6 each = 33 packs; plastic MOQ 20 at 2 per battery = lots of 10
-      assert.deepEqual([b.packs_standard, b.packs_premium_first, b.sell_in_lots_of, b.limited_by], [33, 33, 10, 'Gland · Brass']);
+      // nickel has no Zoho item, so no pack count is given while it is tracked
+      assert.deepEqual([b.packs_standard, b.packs_premium_first, b.not_available], [null, null, ['Gland · Nickel']]);
+      assert.equal(b.parts[0].options[0].category, 'Cells');
+      const parts = (await s.admin.get('/api/planner')).data.batteries[0].parts;
+      assert.equal((await client(s.base).post('/api/planner/part/' + parts[1].id, { tracked: false })).status, 401);
+      await s.admin.post('/api/planner/part/' + parts[1].id, { tracked: false });
+      const [cellsOnly] = await c.tool('get_battery', {});
+      assert.deepEqual([cellsOnly.packs_standard, cellsOnly.parts[1].tracked], [100, false], 'an untracked part is left out');
+      assert.equal((await c.tool('order_plan', { battery: 'P40', packs: 100 })).not_planned.length, 0);
+      await s.admin.post('/api/planner/part/' + parts[1].id, { tracked: true });
+      assert.equal(b.sell_in_lots_of, 10);
       assert.equal(b.parts[1].options[2].general, 'ORPHAN'); assert.equal(b.collection, 'ORPHAN');
 
       const h = await c.tool('item_history', { sku: 'CEL-1' });

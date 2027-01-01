@@ -22,6 +22,7 @@
 
   // is this part enough for the target (or, with no target, for at least one pack)?
   function partState(b, p) {
+    if (!p.tracked) return 'off';
     if (p.options.every(function (o) { return !item(o.general) && !item(o.premium); })) return 'orphan';
     var short = p.options.some(function (o) {
       var g = item(o.general), pr = item(o.premium);
@@ -56,28 +57,48 @@
     var moq = Math.max.apply(null, [0].concat.apply([0], p.options.map(function (o) { return [o.general, o.premium].map(function (id) { return (item(id) && item(id).sale_moq) || 0; }); })));
     var per = moq ? Math.ceil(moq / p.qty - 1e-9) : 0;
     var stock = p.options.reduce(function (t, o) { return t + [o.general, o.premium].reduce(function (s, id) { return s + (item(id) ? item(id).stock : 0); }, 0); }, 0);
-    return '<details class="p" data-key="' + esc(key) + '"' + (opened[key] ? ' open' : '') + '><summary><span class="pn">' + esc(p.name) + '</span><span class="pq" data-l="Per battery">' + num(p.qty) + ' ' + esc(p.unit) + '</span><span class="pq" data-l="MOQ">' + (moq ? num(moq) + ' ' + esc(p.unit) : '–') + '</span>' +
+    return '<details class="p' + (p.tracked ? '' : ' untracked') + '" data-key="' + esc(key) + '"' + (opened[key] ? ' open' : '') + '><summary><span class="pn">' + esc(p.name) + '</span><span class="pq" data-l="Per battery">' + num(p.qty) + ' ' + esc(p.unit) + '</span><span class="pq" data-l="MOQ">' + (moq ? num(moq) + ' ' + esc(p.unit) : '–') + '</span>' +
       '<span class="pq" data-l="Packs/MOQ">' + (per ? '<span class="' + (per === b.lot && b.lot > 1 ? 'big1' : '') + '">' + num(per) + '</span>' : '–') + '</span><span class="pq" data-l="For one lot">' + num(p.qty * b.lot) + ' ' + esc(p.unit) + '</span>' +
-      '<span class="state ' + state + '">' + { ok: 'OK', short: 'Short', orphan: 'Orphan' }[state] + '</span></summary><div class="pbody">' +
+      '<span class="state ' + state + '">' + { ok: 'OK', short: 'Short', orphan: 'Orphan', off: 'Off' }[state] + '</span>' +
+      '<button type="button" class="trk' + (p.tracked ? ' on' : '') + '" role="switch" aria-checked="' + p.tracked + '" data-track="' + p.id + '" aria-label="Track ' + esc(p.name) + '" title="' + (p.tracked ? 'Tracked: counted in packs and orders' : 'Not tracked') + '"><i></i></button></summary><div class="pbody">' +
       '<div class="totals"><span>Per battery <b>' + num(p.qty) + ' ' + esc(p.unit) + '</b></span><span>Needed for ' + num(b.target) + ' packs <b>' + num(p.qty * b.target) + '</b></span><span>Total in stock <b>' + num(stock) + '</b></span></div><div class="opts">' +
       p.options.map(function (o) {
         return '<div class="opt">' + (o.material ? '<div class="oname"><b>' + esc(o.material) + '</b><span class="share">' + num(o.share) + '%</span></div>' : '') + grade(item(o.premium), '★ Premium', true) + grade(item(o.general), o.premium ? 'General' : '', false) + '</div>';
       }).join('') + '</div></div></details>';
   }
 
+  // parts under their Zoho category, in the shop's order; parts with no Zoho item together at the end
+  function grouped(b) {
+    var groups = {}, list = [];
+    b.parts.forEach(function (p) {
+      var linked = [];
+      p.options.forEach(function (o) { [o.general, o.premium].forEach(function (id) { if (item(id)) linked.push(item(id)); }); });
+      var c = linked.map(function (i) { return i.category; }).filter(Boolean)[0];
+      var name = !linked.length ? 'Orphan' : c ? c.name : 'No category';
+      var g = groups[name];
+      if (!g) { g = groups[name] = { name: name, rank: !linked.length ? 2e9 : c ? c.rank : 1e9, parts: [] }; list.push(g); }
+      g.parts.push(p);
+    });
+    return list.sort(function (a, c) { return a.rank - c.rank; }).map(function (g) {
+      return '<div class="pcat' + (g.name === 'Orphan' ? ' lost' : '') + '">' + esc(g.name) + ' <span>' + g.parts.length + '</span></div>' + g.parts.map(function (p) { return partRow(b, p); }).join('');
+    }).join('');
+  }
+  var count = function (n, lot) { return n == null ? '–' : lots(n, lot); };
+  var countNote = function (n, lot, missing) { return n == null ? (missing.length ? missing.length + ' tracked part' + (missing.length > 1 ? 's' : '') + ' not available' : 'nothing tracked') : lotNote(n, lot); };
+
   function lane(b) {
-    var level = b.target ? Math.min(100, Math.round(b.premium / b.target * 100)) : b.premium ? 100 : 0;
+    var level = b.premium == null ? 0 : b.target ? Math.min(100, Math.round(b.premium / b.target * 100)) : b.premium ? 100 : 0;
     var short = b.parts.filter(function (p) { return partState(b, p) === 'short'; }).length;
     var list = visible(), at = list.indexOf(b);
     var bar = '<div class="lbar"><button type="button" class="onoff' + (b.active ? ' on' : '') + '" role="switch" aria-checked="' + b.active + '" data-toggle="' + b.id + '"><i></i>' + (b.active ? 'Active' : 'Inactive') + '</button><span class="moves">' +
       '<button type="button" class="mv" data-move="' + b.id + '" data-swap="' + (at > 0 ? list[at - 1].id : '') + '"' + (at > 0 ? '' : ' disabled') + ' aria-label="Move ' + esc(b.name) + ' up" title="Move up">▲</button>' +
       '<button type="button" class="mv" data-move="' + b.id + '" data-swap="' + (at < list.length - 1 ? list[at + 1].id : '') + '"' + (at < list.length - 1 ? '' : ' disabled') + ' aria-label="Move ' + esc(b.name) + ' down" title="Move down">▼</button></span></div>';
-    return '<section class="lane' + (b.active ? '' : ' inactive') + '"><div class="lg"><div class="cellwrap"><div class="cap"></div><button type="button" class="cell" data-open="premium" data-b="' + b.id + '"><span class="fill" style="height:' + level + '%"></span><span class="cin"><b>' + esc(b.name) + '</b><span class="big">' + lots(b.premium, b.lot) + '</span><span>' + (b.lot > 1 ? 'lots × packs' : 'packs') + '</span></span></button>' +
+    return '<section class="lane' + (b.active ? '' : ' inactive') + '"><div class="lg"><div class="cellwrap"><div class="cap"></div><button type="button" class="cell" data-open="premium" data-b="' + b.id + '"><span class="fill" style="height:' + level + '%"></span><span class="cin"><b>' + esc(b.name) + '</b>' + (b.premium == null ? '<span>not available</span>' : '<span class="big">' + lots(b.premium, b.lot) + '</span><span>' + (b.lot > 1 ? 'lots × packs' : 'packs') + '</span>') + '</span></button>' +
       '<div class="under">' + (b.collection ? '🔗 ' + esc(b.collection) : orphan('no collection')) + '</div><div class="under">Target ' + num(b.target) + ' · premium ' + num(b.premium_percent) + '%</div>' + bar + '</div>' +
       '<div class="plist">' + (b.lot_set_by ? '<div class="lotline">Sell at least ' + b.lot + ' battery packs, or multiples of ' + b.lot + '. Set by ' + esc(b.lot_set_by.part) + ' (minimum ' + num(b.lot_set_by.moq) + ' ' + esc(b.lot_set_by.unit) + ', ' + num(b.lot_set_by.qty) + ' per battery).</div>' : '') +
-      (b.parts.length ? '<div class="ph"><span>' + b.parts.length + ' parts</span><span>Per battery</span><span>MOQ</span><span>Packs per MOQ</span><span>For one lot</span><span></span></div>' + b.parts.map(function (p) { return partRow(b, p); }).join('') : '<div class="empty">No parts yet. Tell Claude: <i>"Add 112 cells per battery to ' + esc(b.name) + '"</i>.</div>') + '</div>' +
-      '<div class="result"><button type="button" class="rbtn premium" data-open="premium" data-b="' + b.id + '">★ Premium first<b>' + lots(b.premium, b.lot) + '</b><span>' + lotNote(b.premium, b.lot) + '</span></button>' +
-      '<button type="button" class="rbtn" data-open="standard" data-b="' + b.id + '">Standard<b>' + lots(b.standard, b.lot) + '</b><span>' + lotNote(b.standard, b.lot) + '</span></button>' +
+      (b.parts.length ? '<div class="ph"><span>' + b.parts.length + ' parts</span><span>Per battery</span><span>MOQ</span><span>Packs per MOQ</span><span>For one lot</span><span></span><span>Track</span></div>' + grouped(b) : '<div class="empty">No parts yet. Tell Claude: <i>"Add 112 cells per battery to ' + esc(b.name) + '"</i>.</div>') + '</div>' +
+      '<div class="result"><button type="button" class="rbtn premium" data-open="premium" data-b="' + b.id + '">★ Premium first<b>' + count(b.premium, b.lot) + '</b><span>' + countNote(b.premium, b.lot, b.premium_missing) + '</span></button>' +
+      '<button type="button" class="rbtn" data-open="standard" data-b="' + b.id + '">Standard<b>' + count(b.standard, b.lot) + '</b><span>' + countNote(b.standard, b.lot, b.standard_missing) + '</span></button>' +
       '<button type="button" class="rbtn order" data-open="order" data-b="' + b.id + '">What to order<span>' + (b.target ? 'for ' + num(b.target) + ' packs · ' + (short ? short + ' part' + (short > 1 ? 's' : '') + ' short' : 'in stock') : 'choose a pack count') + '</span></button></div></div></section>';
   }
 
@@ -165,8 +186,10 @@
         : '<p class="muted">No bill for this item from them in Zoho. The price shown is their quote.</p>'));
   }
   function packPop(b, premium) {
-    var n = premium ? b.premium : b.standard, limit = premium ? b.premium_limit : b.standard_limit, rows = [];
-    b.parts.forEach(function (p) { p.options.forEach(function (o) {
+    var n = premium ? b.premium : b.standard, missing = premium ? b.premium_missing : b.standard_missing;
+    if (n == null) return show(premium ? '★ Premium first' : 'Standard pack', '<p>No pack count: every tracked part must be available.</p>' + (missing.length ? table(['Not available'], missing.map(function (x) { return [esc(x)]; })) : '<p class="muted">No part is tracked.</p>') + '<p class="muted">Link or stock these parts, or switch their tracking off.</p>');
+    var limit = premium ? b.premium_limit : b.standard_limit, rows = [];
+    b.parts.filter(function (p) { return p.tracked; }).forEach(function (p) { p.options.forEach(function (o) {
       var g = item(o.general), pr = item(o.premium), per = p.qty * o.share / 100;
       if (!(per > 0) || (!g && !pr)) return;
       var name = p.name + (o.material ? ' · ' + o.material : ''), have = (g ? g.stock : 0) + (premium && pr ? pr.stock : 0), fit = Math.floor(Math.max(0, have) / per + 1e-9);
@@ -190,6 +213,12 @@
     if (e.target.closest('[data-close]') || e.target === $('pop')) return $('pop').close();
     var f = e.target.closest('[data-filter]');
     if (f) { filter = f.dataset.filter; return draw(); }
+    var k2 = e.target.closest('[data-track]');
+    if (k2) {
+      e.preventDefault(); // the switch sits in the row's heading, which must not open
+      k2.disabled = true;
+      return h.api('POST', '/api/planner/part/' + k2.dataset.track, { tracked: k2.getAttribute('aria-checked') !== 'true' }).then(load).catch(h.fail);
+    }
     var t = e.target.closest('[data-toggle], [data-move]');
     if (t) {
       var id = t.dataset.toggle || t.dataset.move, on = t.dataset.toggle ? !data.batteries.filter(function (x) { return String(x.id) === id; })[0].active : null;
@@ -202,7 +231,7 @@
     if (k === 'item' && i) itemPop(i);
     else if (k === 'buyer' && i) buyerPop(i, o.dataset.who);
     else if ((k === 'premium' || k === 'standard') && b) packPop(b, k === 'premium');
-    else if (k === 'order' && b) orderPop(b, b.target || Math.max(1, b.premium), b.premium_percent);
+    else if (k === 'order' && b) orderPop(b, b.target || Math.max(1, b.premium || 0), b.premium_percent);
     else if (k === 'all') orderPop(null);
   });
 
