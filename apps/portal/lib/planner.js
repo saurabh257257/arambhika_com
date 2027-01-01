@@ -36,6 +36,9 @@ function createPlanner(repo) {
   if (!batteryCols.includes('position')) db.exec('ALTER TABLE pl_batteries ADD COLUMN position INTEGER NOT NULL DEFAULT 0');
   if (!db.prepare('PRAGMA table_info(pl_parts)').all().some((c) => c.name === 'tracked')) db.exec('ALTER TABLE pl_parts ADD COLUMN tracked INTEGER NOT NULL DEFAULT 1');
   db.exec('CREATE TABLE IF NOT EXISTS pl_categories (sku TEXT PRIMARY KEY COLLATE NOCASE, name TEXT NOT NULL, parent TEXT NOT NULL DEFAULT \'\', rank INTEGER NOT NULL)');
+  const itemCols = db.prepare('PRAGMA table_info(pl_items)').all().map((c) => c.name);
+  if (!itemCols.includes('min_order')) db.exec('ALTER TABLE pl_items ADD COLUMN min_order REAL');
+  if (!itemCols.includes('cost')) db.exec('ALTER TABLE pl_items ADD COLUMN cost REAL');
   const get = (sql, ...a) => plain(db.prepare(sql).get(...a));
   const all = (sql, ...a) => db.prepare(sql).all(...a).map(plain);
   const run = (sql, ...a) => db.prepare(sql).run(...a);
@@ -48,6 +51,11 @@ function createPlanner(repo) {
     const v = [clean(z.sku, 60), clean(z.name, 200), clean(z.unit, 20) || 'pcs', num(z.stock_on_hand) || 0, num(z.rate) || 0, clean(z.hsn_or_sac, 20), num(z.tax_percentage), moq, now()];
     if (get('SELECT id FROM pl_items WHERE zoho_item_id = ?', id)) run('UPDATE pl_items SET sku = ?, name = ?, unit = ?, stock = ?, rate = ?, hsn = ?, gst = ?, zoho_moq = ?, synced_at = ? WHERE zoho_item_id = ?', ...v, id);
     else run('INSERT INTO pl_items (sku, name, unit, stock, rate, hsn, gst, zoho_moq, synced_at, zoho_item_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', ...v, id);
+  }
+  // Zoho gives the minimum order quantity only when one item is opened, so it is read for the items that parts use
+  const linkedItems = () => all('SELECT DISTINCT i.zoho_item_id AS id FROM pl_slots s JOIN pl_items i ON i.id = s.item_id').map((r) => r.id);
+  function saveItemFull(z) {
+    run('UPDATE pl_items SET min_order = ?, cost = ? WHERE zoho_item_id = ?', num(z.minimum_order_quantity) || null, num(z.purchase_rate) || null, String(z.item_id));
   }
   // "ARB" means the benchmark, however Zoho spells the company's full name
   const namedPurchaser = (name) => (/^arb$/i.test(name) && get('SELECT * FROM pl_purchasers WHERE benchmark = 1')) || get('SELECT * FROM pl_purchasers WHERE name = ?', name);
@@ -221,7 +229,7 @@ function createPlanner(repo) {
         if (value) run('INSERT OR REPLACE INTO pl_details (item_id, key, value) VALUES (?, ?, ?)', item.id, key, value); else run('DELETE FROM pl_details WHERE item_id = ? AND key = ?', item.id, key);
       }
       if (num(a.sale_moq) != null) run('UPDATE pl_items SET sale_moq = ? WHERE id = ?', num(a.sale_moq) > 0 ? num(a.sale_moq) : null, item.id);
-      return { saved: true, sku: item.sku, note: item.zoho_moq != null ? 'Zoho has its own sale MOQ for this item (' + item.zoho_moq + '), which is the one used.' : undefined };
+      return { saved: true, sku: item.sku, note: (item.min_order ?? item.zoho_moq) != null ? 'Zoho has its own sale MOQ for this item (' + (item.min_order ?? item.zoho_moq) + '), which is the one used.' : undefined };
     });
   }
 
@@ -262,8 +270,14 @@ function createPlanner(repo) {
   function load() {
     const items = new Map();
     for (const r of all('SELECT * FROM pl_items WHERE id IN (SELECT item_id FROM pl_slots WHERE item_id IS NOT NULL)')) {
-      items.set(r.id, { id: r.id, sku: r.sku, name: r.name, unit: r.unit, stock: r.stock, rate: r.rate, hsn: r.hsn, gst: r.gst, sale_moq: r.zoho_moq != null ? r.zoho_moq : r.sale_moq, zoho_item_id: r.zoho_item_id,
+      items.set(r.id, { id: r.id, sku: r.sku, name: r.name, unit: r.unit, stock: r.stock, rate: r.rate, hsn: r.hsn, gst: r.gst, sale_moq: r.min_order ?? r.zoho_moq ?? r.sale_moq, cost: r.cost, zoho_item_id: r.zoho_item_id,
         category: categoryOf(r.sku), buyers: buyers(r.id), details: all('SELECT key AS name, value FROM pl_details WHERE item_id = ?', r.id) });
+    }
+    // Zoho's cost price; where Zoho has none, the price on the last bill
+    for (const i of items.values()) {
+      if (i.cost) continue;
+      const last = get('SELECT price FROM pl_purchases WHERE item_id = ? ORDER BY date DESC, bill_number DESC LIMIT 1', i.id);
+      if (last && last.price > 0) { i.cost = last.price; i.cost_from_bill = true; }
     }
     const batteries = all('SELECT * FROM pl_batteries ORDER BY position, id').map((b) => ({
       id: b.id, active: !!b.active, name: b.name, collection: b.collection_name, collection_id: b.collection_id, target: b.target, premium_percent: b.premium_pct,
@@ -366,30 +380,30 @@ function createPlanner(repo) {
 
   function findItems(q) {
     const like = '%' + clean(q, 60).replace(/[\\%_]/g, (c) => '\\' + c).replace(/\s+/g, '%') + '%';
-    return all("SELECT sku, name, unit, stock, zoho_item_id, COALESCE(zoho_moq, sale_moq) AS sale_moq FROM pl_items WHERE name LIKE ? ESCAPE '\\' OR sku LIKE ? ESCAPE '\\' ORDER BY name LIMIT 25", like, like);
+    return all("SELECT sku, name, unit, stock, zoho_item_id, COALESCE(min_order, zoho_moq, sale_moq) AS sale_moq FROM pl_items WHERE name LIKE ? ESCAPE '\\' OR sku LIKE ? ESCAPE '\\' ORDER BY name LIMIT 25", like, like);
   }
   function itemHistory(sku) {
     const item = bySku(sku); if (!item) return noSku(sku);
-    return { sku: item.sku, name: item.name, unit: item.unit, stock: item.stock, sale_moq: item.zoho_moq != null ? item.zoho_moq : item.sale_moq, details: all('SELECT key AS name, value FROM pl_details WHERE item_id = ?', item.id), purchasers: buyers(item.id) };
+    return { sku: item.sku, name: item.name, unit: item.unit, stock: item.stock, sale_moq: item.min_order ?? item.zoho_moq ?? item.sale_moq, cost: item.cost, selling_price: item.rate, details: all('SELECT key AS name, value FROM pl_details WHERE item_id = ?', item.id), purchasers: buyers(item.id) };
   }
 
   // one row per battery, part, option, grade and purchaser, for the CSV download
   function exportRows() {
     const { batteries, items } = load();
-    const rows = [['Battery', 'Status', 'Zoho collection', 'Target packs', 'Premium %', 'Part', 'Qty per battery', 'Unit', 'Material', 'Share %', 'Grade', 'SKU', 'Zoho item', 'Stock', 'Sale MOQ', 'Purchaser', 'Price', 'Against ARB %', 'Buying MOQ', 'Delivery days', 'Last bought', 'Category', 'Tracked']];
+    const rows = [['Battery', 'Status', 'Zoho collection', 'Target packs', 'Premium %', 'Part', 'Qty per battery', 'Unit', 'Material', 'Share %', 'Grade', 'SKU', 'Zoho item', 'Stock', 'Sale MOQ', 'Purchaser', 'Price', 'Against ARB %', 'Buying MOQ', 'Delivery days', 'Last bought', 'Category', 'Tracked', 'Cost price', 'Selling price']];
     for (const b of batteries) for (const p of b.parts) for (const o of p.options) for (const grade of ['premium', 'general']) {
       if (grade === 'premium' && !o.premium) continue;
       const i = items.get(o[grade]);
       const head = [b.name, b.active ? 'Active' : 'Inactive', b.collection, b.target, b.premium_percent, p.name, p.qty, p.unit, o.material, o.share, grade, i ? i.sku : '', i ? i.name : 'ORPHAN', i ? i.stock : '', i && i.sale_moq != null ? i.sale_moq : ''];
       for (const s of i && i.buyers.length ? i.buyers : [null]) {
         const last = s && s.history[s.history.length - 1];
-        rows.push([...head, ...(s ? [s.name, s.price ?? 'to find out', s.vs_benchmark ?? '', s.buy_moq ?? '', s.days ?? '', last ? last.date : ''] : ['', '', '', '', '', '']), i && i.category ? i.category.name : '', p.tracked ? 'Yes' : 'No']);
+        rows.push([...head, ...(s ? [s.name, s.price ?? 'to find out', s.vs_benchmark ?? '', s.buy_moq ?? '', s.days ?? '', last ? last.date : ''] : ['', '', '', '', '', '']), i && i.category ? i.category.name : '', p.tracked ? 'Yes' : 'No', i && i.cost ? i.cost : '', i ? i.rate : '']);
       }
     }
     return rows;
   }
 
-  return { upsertItem, saveBill, saveCategories, track, billSeen, markBill, keepBills, keepItems, saveBattery, arrange, savePart, linkSku, savePurchaser, saveQuote, saveItemDetails, remove, overview, orderPlan, findItems, itemHistory, exportRows };
+  return { upsertItem, saveBill, saveCategories, linkedItems, saveItemFull, track, billSeen, markBill, keepBills, keepItems, saveBattery, arrange, savePart, linkSku, savePurchaser, saveQuote, saveItemDetails, remove, overview, orderPlan, findItems, itemHistory, exportRows };
 }
 
 module.exports = { createPlanner };

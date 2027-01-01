@@ -36,6 +36,7 @@ function zohoBooks() {
     const store = (o) => reply({ status_code: '0', payload: { pagination: { has_more_page: false }, ...o } });
     if (u.pathname === '/storefront/api/v1/categories') return store({ categories: [{ category_id: 'c2', name: 'Glands', sibling_order: 2 }, { category_id: 'c1', name: 'Cells', sibling_order: 1 }] });
     if (u.pathname === '/storefront/api/v1/products') return store({ products: [{ category_id: 'c1', variants: [{ sku: 'CEL-1' }] }, { category_id: 'c2', variants: [{ sku: 'PG7-PLA' }, { sku: 'PG7-BRS' }] }] });
+    if (p.startsWith('/items/')) { const x = state.items.find((i) => i.item_id === p.slice(7)); return ok({ item: { ...x, purchase_rate: x.item_id === 'i-cell' ? 0 : 7, minimum_order_quantity: x.item_id === 'i-brs' ? 5 : '' } }); }
     if (p === '/items') return ok({ items: state.items, page_context: { has_more_page: false } });
     if (p === '/bills') return state.noBills ? reply({ code: 57, message: 'You are not authorized to perform this operation' }, 401) : ok({ bills: state.bills.map(({ line_items, ...b }) => b), page_context: { has_more_page: false } });
     if (p.startsWith('/bills/')) return ok({ bill: state.bills.find((b) => b.bill_id === p.slice(7)) });
@@ -249,6 +250,12 @@ describe('crm', () => {
       // nickel has no Zoho item, so no pack count is given while it is tracked
       assert.deepEqual([b.packs_standard, b.packs_premium_first, b.not_available], [null, null, ['Gland · Nickel']]);
       assert.equal(b.parts[0].options[0].category, 'Cells');
+      // items get their MOQ and cost once they are linked and read again
+      await c.tool('planner_refresh', {});
+      const full = (await s.admin.get('/api/planner')).data.items;
+      const by = Object.fromEntries(Object.values(full).map((i) => [i.sku, i]));
+      assert.deepEqual([by['PG7-BRS'].sale_moq, by['PG7-BRS'].cost, by['PG7-PLA'].sale_moq], [5, 7, 20]);
+      assert.deepEqual([by['CEL-1'].cost, by['CEL-1'].cost_from_bill], [145, true], 'no cost price in Zoho: the last bill\'s price');
       const parts = (await s.admin.get('/api/planner')).data.batteries[0].parts;
       assert.equal((await client(s.base).post('/api/planner/part/' + parts[1].id, { tracked: false })).status, 401);
       await s.admin.post('/api/planner/part/' + parts[1].id, { tracked: false });

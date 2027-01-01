@@ -58,7 +58,7 @@ const PLANNER = [
   { name: 'get_battery', description: 'Battery Planner: each battery with its parts, linked items, stock, buildable packs (standard and premium), selling lot size and orphans. Leave the name empty for all.', inputSchema: obj({ name: str('Battery name') }),
     run: (c, me, a) => { const o = c.planner.overview(), want = String(a.name || '').trim().toLowerCase(), list = o.batteries.filter((b) => !want || b.name.toLowerCase() === want);
       if (want && !list.length) return fail('No battery called "' + a.name + '"');
-      const item = (id) => { const i = o.items[id]; return i ? { sku: i.sku, name: i.name, stock: i.stock, sale_moq: i.sale_moq } : 'ORPHAN'; };
+      const item = (id) => { const i = o.items[id]; return i ? { sku: i.sku, name: i.name, stock: i.stock, sale_moq: i.sale_moq, cost_price: i.cost, selling_price: i.rate } : 'ORPHAN'; };
       return text(list.map((b) => ({ battery: b.name, active: b.active, collection: b.collection || 'ORPHAN', target_packs: b.target, premium_percent: b.premium_percent, packs_standard: b.standard, packs_premium_first: b.premium, limited_by: b.standard_limit, sell_in_lots_of: b.lot,
         not_available: b.premium_missing.length ? b.premium_missing : undefined,
         parts: b.parts.map((p) => ({ part: p.name, tracked: p.tracked, qty_per_battery: p.qty, unit: p.unit, options: p.options.map((x) => ({ material: x.material || undefined, share_percent: x.share, category: (o.items[x.general] || o.items[x.premium] || {}).category?.name, general: item(x.general), premium: x.premium ? item(x.premium) : undefined })) })) }))); } },

@@ -88,7 +88,7 @@ dialog#pop { font-size: 13px; padding: 14px; }
 @container (max-width: 450px) { .lg { grid-template-columns: minmax(0, 1fr); } .ph { display: none; } details.p > summary { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; } }
 
 /* parts under their category, with a switch to track each */
-.ph, details.p > summary { grid-template-columns: minmax(96px, 1fr) 62px 56px 40px 62px 46px 30px; }
+.ph, details.p > summary { grid-template-columns: minmax(96px, 1fr) 62px 52px 60px 60px 46px 30px; }
 .pcat { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #0f766e; padding: 6px 9px 1px; } .pcat span { color: var(--muted); font-weight: 600; } .pcat.lost { color: #9a3412; }
 .trk { justify-self: center; width: 28px; height: 16px; padding: 0; border: 0; border-radius: 999px; background: #cbd5e1; cursor: pointer; position: relative; }
 .trk i { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: left .15s; } .trk.on { background: #0f766e; } .trk.on i { left: 14px; }

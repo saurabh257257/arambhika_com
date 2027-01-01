@@ -210,6 +210,13 @@ function createZoho(repo, { fetchFn = fetch, dc = 'in', gap = ADDRESS_GAP_MS, st
       for (const i of items) store.upsertItem(i);
       store.keepItems(items.map((i) => i.item_id));
       out.items = items.length;
+      // minimum order quantity and cost price of the items in use
+      const linked = store.linkedItems();
+      for (let i = 0; i < linked.length; i++) {
+        at(5 + (15 * i) / linked.length, 'Reading item ' + (i + 1) + ' of ' + linked.length);
+        if (i && gap) await new Promise((r) => setTimeout(r, gap));
+        try { store.saveItemFull((await get('/items/' + encodeURIComponent(linked[i]))).item); } catch (e) { out.items_error = 'Some items could not be read in full; their earlier MOQ is kept.'; }
+      }
       // categories are read from Zoho Commerce each time; if it does not answer, the last ones are kept
       try {
         const list = await categories();
