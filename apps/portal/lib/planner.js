@@ -150,7 +150,8 @@ function createPlanner(repo) {
 
   function savePurchaser(a) {
     const name = clean(a.name, 100); if (!name) return { error: 'The purchaser needs a name' };
-    const old = namedPurchaser(name);
+    // when the benchmark is being moved, the exact name comes first
+    const old = (a.benchmark && get('SELECT * FROM pl_purchasers WHERE name = ?', name)) || namedPurchaser(name);
     const id = old ? old.id : purchaserFor(name, clean(a.zoho_vendor_id, 40));
     if (a.phone) run('UPDATE pl_purchasers SET phone = ? WHERE id = ?', clean(a.phone, 30), id);
     if (a.zoho_vendor_id) run('UPDATE pl_purchasers SET zoho_vendor_id = ? WHERE id = ?', clean(a.zoho_vendor_id, 40), id);
