@@ -1,7 +1,7 @@
 // The Battery Planner page. View only: everything on it is added through Claude or read from Zoho Books.
 (function () {
   'use strict';
-  var h, data, timer, opened = {};
+  var h, data, timer, opened = {}, filter = 'active';
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var num = function (n) { return Number(Number(n || 0).toFixed(2)).toLocaleString('en-IN'); };
@@ -68,7 +68,11 @@
   function lane(b) {
     var level = b.target ? Math.min(100, Math.round(b.premium / b.target * 100)) : b.premium ? 100 : 0;
     var short = b.parts.filter(function (p) { return partState(b, p) === 'short'; }).length;
-    return '<section class="lane"><div class="lg"><div class="cellwrap"><div class="cap"></div><button type="button" class="cell" data-open="premium" data-b="' + b.id + '"><span class="fill" style="height:' + level + '%"></span><span class="cin"><b>' + esc(b.name) + '</b><span class="big">' + lots(b.premium, b.lot) + '</span><span>' + (b.lot > 1 ? 'lots × packs' : 'packs') + '</span></span></button>' +
+    var list = visible(), at = list.indexOf(b);
+    var bar = '<div class="lbar"><button type="button" class="onoff' + (b.active ? ' on' : '') + '" role="switch" aria-checked="' + b.active + '" data-toggle="' + b.id + '"><i></i>' + (b.active ? 'Active' : 'Inactive') + '</button><span class="moves">' +
+      '<button type="button" class="mv" data-move="' + b.id + '" data-swap="' + (at > 0 ? list[at - 1].id : '') + '"' + (at > 0 ? '' : ' disabled') + ' aria-label="Move ' + esc(b.name) + ' up" title="Move up">▲</button>' +
+      '<button type="button" class="mv" data-move="' + b.id + '" data-swap="' + (at < list.length - 1 ? list[at + 1].id : '') + '"' + (at < list.length - 1 ? '' : ' disabled') + ' aria-label="Move ' + esc(b.name) + ' down" title="Move down">▼</button></span></div>';
+    return '<section class="lane' + (b.active ? '' : ' inactive') + '">' + bar + '<div class="lg"><div class="cellwrap"><div class="cap"></div><button type="button" class="cell" data-open="premium" data-b="' + b.id + '"><span class="fill" style="height:' + level + '%"></span><span class="cin"><b>' + esc(b.name) + '</b><span class="big">' + lots(b.premium, b.lot) + '</span><span>' + (b.lot > 1 ? 'lots × packs' : 'packs') + '</span></span></button>' +
       '<div class="under">' + (b.collection ? '🔗 ' + esc(b.collection) : orphan('no collection')) + '</div><div class="under">Target ' + num(b.target) + ' · premium ' + num(b.premium_percent) + '%</div></div>' +
       '<div class="plist">' + (b.lot_set_by ? '<div class="lotline">Sell at least ' + b.lot + ' battery packs, or multiples of ' + b.lot + '. Set by ' + esc(b.lot_set_by.part) + ' (minimum ' + num(b.lot_set_by.moq) + ' ' + esc(b.lot_set_by.unit) + ', ' + num(b.lot_set_by.qty) + ' per battery).</div>' : '') +
       (b.parts.length ? '<div class="ph"><span>' + b.parts.length + ' parts</span><span>Per battery</span><span>MOQ</span><span>Packs per MOQ</span><span>For one lot</span><span></span></div>' + b.parts.map(function (p) { return partRow(b, p); }).join('') : '<div class="empty">No parts yet. Tell Claude: <i>"Add 112 cells per battery to ' + esc(b.name) + '"</i>.</div>') + '</div>' +
@@ -79,17 +83,26 @@
 
   function stat(label, value, tone) { return '<div class="stat ' + tone + '"><small>' + label + '</small><b>' + value + '</b></div>'; }
 
+  function visible() { return data.batteries.filter(function (b) { return filter === 'all' || b.active === (filter === 'active'); }); }
+  function seg() {
+    return '<div class="seg" role="group" aria-label="Show batteries">' + [['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All']].map(function (f) {
+      var n = data.batteries.filter(function (b) { return f[0] === 'all' || b.active === (f[0] === 'active'); }).length;
+      return '<button type="button" class="segb' + (filter === f[0] ? ' on' : '') + '" aria-pressed="' + (filter === f[0]) + '" data-filter="' + f[0] + '">' + f[1] + ' ' + n + '</button>';
+    }).join('') + '</div>';
+  }
+
   function draw() {
-    var b = data.batteries, short = 0, orph = 0;
+    // the figures count active batteries only; the list shows whatever the filter asks for
+    var b = data.batteries.filter(function (x) { return x.active; }), list = visible(), short = 0, orph = 0;
     b.forEach(function (x) { x.parts.forEach(function (p) { var s = partState(x, p); if (s === 'short') short++; }); orph += x.orphans.length + (x.collection ? 0 : 1); });
     // one header bar; the figures appear once there is a battery to count
-    var head = '<div class="card phead"><div class="between"><h2>Battery Planner</h2><button class="btn sm" id="prefresh" type="button">&#8635; Refresh from Zoho</button></div><div id="pbox"></div>' +
-      (b.length ? '<div class="stats">' + stat('Battery types', num(b.length), '') + stat('Parts short', num(short), short ? 'bad' : 'good') + stat('Orphans', num(orph), orph ? 'warn' : 'good') + stat('Spare stock to trade', money(Math.round(data.trading.reduce(function (t, r) { return t + r.value; }, 0))), '') + '</div>' : '') + '</div>';
-    var left = b.length ? b.map(lane).join('') + (b.length > 1 ? '<div><button class="btn ghost" type="button" data-open="all">One order list for all batteries</button></div>' : '')
+    var head = '<div class="card phead"><div class="between"><h2>Battery Planner</h2><div class="ptools">' + (data.batteries.length ? seg() : '') + '<button class="btn sm" id="prefresh" type="button">&#8635; Refresh from Zoho</button></div></div><div id="pbox"></div>' +
+      (data.batteries.length ? '<div class="stats">' + stat('Active batteries', num(b.length), '') + stat('Parts short', num(short), short ? 'bad' : 'good') + stat('Orphans', num(orph), orph ? 'warn' : 'good') + stat('Spare stock to trade', money(Math.round(data.trading.reduce(function (t, r) { return t + r.value; }, 0))), '') + '</div>' : '') + '</div>';
+    var left = data.batteries.length ? (list.length ? list.map(lane).join('') : '<div class="card empty">No ' + filter + ' batteries.</div>') + (b.length > 1 ? '<div><button class="btn ghost" type="button" data-open="all">One order list for all batteries</button></div>' : '')
       : '<div class="card start"><div class="cap"></div><div class="blank"></div><h3>No batteries yet</h3><p class="muted">Add one through Claude, for example:</p><p class="say">Create a battery 32700 48V 40Ah, target 100 packs, 60% premium, with 112 cells per battery.</p></div>';
     var trade = '<aside class="trade"><h3>Available for trading</h3><p class="muted">Extra stock, not needed for your battery targets and at least one minimum sale quantity. Value at selling price.</p>' +
       (data.trading.length ? data.trading.map(function (r) { return '<button type="button" class="trow" data-open="item" data-item="' + r.item_id + '"><span><b>' + esc(r.name) + '</b><small>' + esc(r.sku) + '</small></span><span class="sq"><b>' + num(r.qty) + ' ' + esc(r.unit) + '</b><small>' + money(Math.round(r.value)) + '</small></span></button>'; }).join('') : '<p class="muted">Nothing spare.</p>') + '</aside>';
-    h.view.innerHTML = head + (b.length ? '<div class="pgrid"><div class="left">' + left + '</div>' + trade + '</div>' : left) + '<dialog id="pop"></dialog>';
+    h.view.innerHTML = head + (data.batteries.length ? '<div class="pgrid"><div class="left">' + left + '</div>' + trade + '</div>' : left) + '<dialog id="pop"></dialog>';
     $('prefresh').addEventListener('click', function () { $('prefresh').disabled = true; h.api('POST', '/api/planner/refresh', {}).then(watch).catch(function (e) { $('prefresh').disabled = false; h.fail(e); }); });
     status(data.refresh);
   }
@@ -181,6 +194,14 @@
   document.addEventListener('click', function (e) {
     if (!data || !$('pop') || e.target.closest('a')) return;
     if (e.target.closest('[data-close]') || e.target === $('pop')) return $('pop').close();
+    var f = e.target.closest('[data-filter]');
+    if (f) { filter = f.dataset.filter; return draw(); }
+    var t = e.target.closest('[data-toggle], [data-move]');
+    if (t) {
+      var id = t.dataset.toggle || t.dataset.move, on = t.dataset.toggle ? !data.batteries.filter(function (x) { return String(x.id) === id; })[0].active : null;
+      t.disabled = true;
+      return h.api('POST', '/api/planner/battery/' + id, t.dataset.toggle ? { active: on } : { swap: Number(t.dataset.swap) }).then(load).then(function () { if (on !== null) h.toast(on ? 'Marked active' : 'Marked inactive'); }).catch(h.fail);
+    }
     var o = e.target.closest('[data-open]'); if (!o) return;
     var b = data.batteries.filter(function (x) { return String(x.id) === o.dataset.b; })[0], i = data.items[o.dataset.item];
     var k = o.dataset.open;

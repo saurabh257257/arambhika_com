@@ -31,6 +31,9 @@ const round2 = (n) => Math.round(n * 100) / 100;
 function createPlanner(repo) {
   const db = repo.db;
   db.exec(TABLES);
+  const batteryCols = db.prepare('PRAGMA table_info(pl_batteries)').all().map((c) => c.name);
+  if (!batteryCols.includes('active')) db.exec('ALTER TABLE pl_batteries ADD COLUMN active INTEGER NOT NULL DEFAULT 1');
+  if (!batteryCols.includes('position')) db.exec('ALTER TABLE pl_batteries ADD COLUMN position INTEGER NOT NULL DEFAULT 0');
   const get = (sql, ...a) => plain(db.prepare(sql).get(...a));
   const all = (sql, ...a) => db.prepare(sql).all(...a).map(plain);
   const run = (sql, ...a) => db.prepare(sql).run(...a);
@@ -97,7 +100,25 @@ function createPlanner(repo) {
     const newName = clean(a.new_name, 100) || name;
     if (old) run('UPDATE pl_batteries SET name = ?, collection_id = ?, collection_name = ?, target = ?, premium_pct = ? WHERE id = ?', newName, v.collection_id, v.collection_name, v.target, v.premium, old.id);
     else run('INSERT INTO pl_batteries (name, collection_id, collection_name, target, premium_pct, by_name, at) VALUES (?, ?, ?, ?, ?, ?, ?)', newName, v.collection_id, v.collection_name, v.target, v.premium, by, now());
+    if (a.active != null) run('UPDATE pl_batteries SET active = ? WHERE name = ?', a.active ? 1 : 0, newName);
+    // a new battery goes to the bottom of the list
+    if (!old) run('UPDATE pl_batteries SET position = (SELECT COALESCE(MAX(position), 0) + 1 FROM pl_batteries) WHERE name = ?', newName);
     return { saved: true, battery: newName, created: !old };
+  }
+
+  // from the page: switch a battery on or off, or swap its place with another one
+  function arrange(id, { active, swap } = {}) {
+    const ids = all('SELECT id FROM pl_batteries ORDER BY position, id').map((r) => r.id);
+    const at = ids.indexOf(Number(id));
+    if (at < 0) return { error: 'Battery not found', status: 404 };
+    if (typeof active === 'boolean') run('UPDATE pl_batteries SET active = ? WHERE id = ?', active ? 1 : 0, ids[at]);
+    if (swap != null) {
+      const other = ids.indexOf(Number(swap));
+      if (other < 0) return { error: 'Battery not found', status: 404 };
+      [ids[at], ids[other]] = [ids[other], ids[at]];
+      tx(() => ids.forEach((x, n) => run('UPDATE pl_batteries SET position = ? WHERE id = ?', n + 1, x)));
+    }
+    return { ok: true };
   }
 
   function savePart(a) {
@@ -222,8 +243,8 @@ function createPlanner(repo) {
       items.set(r.id, { id: r.id, sku: r.sku, name: r.name, unit: r.unit, stock: r.stock, rate: r.rate, hsn: r.hsn, gst: r.gst, sale_moq: r.zoho_moq != null ? r.zoho_moq : r.sale_moq, zoho_item_id: r.zoho_item_id,
         buyers: buyers(r.id), details: all('SELECT key AS name, value FROM pl_details WHERE item_id = ?', r.id) });
     }
-    const batteries = all('SELECT * FROM pl_batteries ORDER BY id').map((b) => ({
-      id: b.id, name: b.name, collection: b.collection_name, collection_id: b.collection_id, target: b.target, premium_percent: b.premium_pct,
+    const batteries = all('SELECT * FROM pl_batteries ORDER BY position, id').map((b) => ({
+      id: b.id, active: !!b.active, name: b.name, collection: b.collection_name, collection_id: b.collection_id, target: b.target, premium_percent: b.premium_pct,
       parts: all('SELECT * FROM pl_parts WHERE battery_id = ? ORDER BY id', b.id).map((p) => ({ name: p.name, qty: p.qty, unit: p.unit,
         options: all('SELECT * FROM pl_options WHERE part_id = ? ORDER BY id', p.id).map((o) => {
           const slots = all('SELECT * FROM pl_slots WHERE option_id = ?', o.id), of = (g) => slots.find((s) => s.grade === g);
@@ -277,7 +298,7 @@ function createPlanner(repo) {
 
   function orderPlan({ battery: name, packs, premium_percent } = {}) {
     const { batteries, items } = load();
-    const chosen = name ? batteries.filter((b) => b.name.toLowerCase() === clean(name, 100).toLowerCase()) : batteries;
+    const chosen = name ? batteries.filter((b) => b.name.toLowerCase() === clean(name, 100).toLowerCase()) : batteries.filter((b) => b.active);
     if (name && !chosen.length) return { error: 'No battery called "' + name + '"' };
     const plans = chosen.map((b) => ({ b, packs: num(packs) != null ? Math.max(0, Math.floor(num(packs))) : b.target, premium: num(premium_percent) != null ? Math.min(100, Math.max(0, num(premium_percent))) : b.premium_percent }));
     const { rows, lost } = needs(plans, items);
@@ -311,7 +332,7 @@ function createPlanner(repo) {
     const { batteries, items } = load();
     return {
       batteries: batteries.map((b) => { const { draws, ...f } = figures(b, items); return { ...b, ...f }; }),
-      items: Object.fromEntries(items), trading: trading(batteries, items),
+      items: Object.fromEntries(items), trading: trading(batteries.filter((b) => b.active), items),
       item_count: get('SELECT COUNT(*) AS n FROM pl_items').n, bill_lines: get('SELECT COUNT(*) AS n FROM pl_purchases').n,
     };
   }
@@ -328,11 +349,11 @@ function createPlanner(repo) {
   // one row per battery, part, option, grade and purchaser, for the CSV download
   function exportRows() {
     const { batteries, items } = load();
-    const rows = [['Battery', 'Zoho collection', 'Target packs', 'Premium %', 'Part', 'Qty per battery', 'Unit', 'Material', 'Share %', 'Grade', 'SKU', 'Zoho item', 'Stock', 'Sale MOQ', 'Purchaser', 'Price', 'Against ARB %', 'Buying MOQ', 'Delivery days', 'Last bought']];
+    const rows = [['Battery', 'Status', 'Zoho collection', 'Target packs', 'Premium %', 'Part', 'Qty per battery', 'Unit', 'Material', 'Share %', 'Grade', 'SKU', 'Zoho item', 'Stock', 'Sale MOQ', 'Purchaser', 'Price', 'Against ARB %', 'Buying MOQ', 'Delivery days', 'Last bought']];
     for (const b of batteries) for (const p of b.parts) for (const o of p.options) for (const grade of ['premium', 'general']) {
       if (grade === 'premium' && !o.premium) continue;
       const i = items.get(o[grade]);
-      const head = [b.name, b.collection, b.target, b.premium_percent, p.name, p.qty, p.unit, o.material, o.share, grade, i ? i.sku : '', i ? i.name : 'ORPHAN', i ? i.stock : '', i && i.sale_moq != null ? i.sale_moq : ''];
+      const head = [b.name, b.active ? 'Active' : 'Inactive', b.collection, b.target, b.premium_percent, p.name, p.qty, p.unit, o.material, o.share, grade, i ? i.sku : '', i ? i.name : 'ORPHAN', i ? i.stock : '', i && i.sale_moq != null ? i.sale_moq : ''];
       for (const s of i && i.buyers.length ? i.buyers : [null]) {
         const last = s && s.history[s.history.length - 1];
         rows.push([...head, ...(s ? [s.name, s.price ?? 'to find out', s.vs_benchmark ?? '', s.buy_moq ?? '', s.days ?? '', last ? last.date : ''] : ['', '', '', '', '', ''])]);
@@ -341,7 +362,7 @@ function createPlanner(repo) {
     return rows;
   }
 
-  return { upsertItem, saveBill, billSeen, markBill, keepBills, keepItems, saveBattery, savePart, linkSku, savePurchaser, saveQuote, saveItemDetails, remove, overview, orderPlan, findItems, itemHistory, exportRows };
+  return { upsertItem, saveBill, billSeen, markBill, keepBills, keepItems, saveBattery, arrange, savePart, linkSku, savePurchaser, saveQuote, saveItemDetails, remove, overview, orderPlan, findItems, itemHistory, exportRows };
 }
 
 module.exports = { createPlanner };

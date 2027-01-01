@@ -7,6 +7,13 @@ body.wide main { max-width: 1560px; } body.wide .tabs { padding-left: 12px; }
 .stat { padding: 0 18px; border-left: 1px solid var(--line); min-width: 0; } .stat:first-child { border-left: 0; padding-left: 0; }
 .stat small { display: block; font-size: 12px; color: var(--muted); } .stat b { font-size: 20px; color: var(--ink); font-variant-numeric: tabular-nums; }
 .stat.good b { color: var(--ok); } .stat.bad b { color: var(--bad); } .stat.warn b { color: var(--warn); }
+.ptools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-left: auto; } .ptools .segb { padding: 5px 12px; font-size: 13px; }
+.lbar { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-bottom: 8px; }
+.onoff { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; font: inherit; font-size: 12px; font-weight: 700; color: var(--muted); cursor: pointer; padding: 2px; }
+.onoff i { width: 32px; height: 18px; border-radius: 999px; background: #cbd5e1; position: relative; transition: background .15s; } .onoff i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .15s; }
+.onoff.on { color: var(--ok); } .onoff.on i { background: #16a34a; } .onoff.on i::after { left: 16px; }
+.moves { display: inline-flex; gap: 4px; } .mv { width: 30px; height: 26px; border: 1px solid #cbd5e1; border-radius: 7px; background: #fff; color: var(--ink); font-size: 10px; cursor: pointer; } .mv:hover { background: #f1f5f9; } .mv[disabled] { opacity: .35; cursor: default; }
+.lane.inactive { background: #f8fafc; } .lane.inactive .lg { opacity: .6; filter: grayscale(.8); }
 .pgrid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 3fr); gap: 14px; align-items: start; }
 .left { display: grid; gap: 14px; min-width: 0; }
 .lane { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px; container-type: inline-size; min-width: 0; box-shadow: 0 1px 3px rgba(15,23,42,.05); }

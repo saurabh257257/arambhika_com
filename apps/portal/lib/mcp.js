@@ -37,7 +37,7 @@ const PLANNER = [
   { name: 'find_zoho', description: 'Battery Planner: searches the Zoho items the CRM has read (by name or SKU), so the right SKU can be linked. Up to 25.', inputSchema: obj({ query: str('Words from the item name, or part of a SKU') }, ['query']),
     run: (c, me, a) => text(c.planner.findItems(a.query)) },
   { name: 'save_battery', description: 'Battery Planner: creates a battery type, or changes it: its Zoho Commerce collection, how many packs you aim to build and the share that should be premium.',
-    inputSchema: obj({ name: str('Battery name, e.g. "32700 48V 40Ah"'), new_name: str('Only to rename it'), collection_name: str('Zoho Commerce collection this battery belongs to'), collection_id: str('That collection\'s id, if known'), target_packs: num('Packs you aim to build'), premium_percent: num('0 to 100') }, ['name']),
+    inputSchema: obj({ name: str('Battery name, e.g. "32700 48V 40Ah"'), new_name: str('Only to rename it'), collection_name: str('Zoho Commerce collection this battery belongs to'), collection_id: str('That collection\'s id, if known'), target_packs: num('Packs you aim to build'), premium_percent: num('0 to 100'), active: { type: 'boolean', description: 'false hides it from the active list and leaves it out of the combined order plan and spare stock' } }, ['name']),
     run: (c, me, a) => out(c.planner.saveBattery(a, me.name)) },
   { name: 'save_part', description: 'Battery Planner: adds or replaces one part of a battery: quantity per battery and the items that fill it. When there are material choices (plastic, brass, nickel), send them all in options with share_percent adding to 100. Confirm the SKUs with the user before saving.',
     inputSchema: obj({ battery: str('Battery name'), part: str('Part name, e.g. "PG7 gland"'), qty_per_battery: num('How many one battery needs, in the item\'s unit (kg for nickel strip sold by weight)'), unit: str('Only if it differs from the Zoho unit'), ...GRADES,
@@ -59,7 +59,7 @@ const PLANNER = [
     run: (c, me, a) => { const o = c.planner.overview(), want = String(a.name || '').trim().toLowerCase(), list = o.batteries.filter((b) => !want || b.name.toLowerCase() === want);
       if (want && !list.length) return fail('No battery called "' + a.name + '"');
       const item = (id) => { const i = o.items[id]; return i ? { sku: i.sku, name: i.name, stock: i.stock, sale_moq: i.sale_moq } : 'ORPHAN'; };
-      return text(list.map((b) => ({ battery: b.name, collection: b.collection || 'ORPHAN', target_packs: b.target, premium_percent: b.premium_percent, packs_standard: b.standard, packs_premium_first: b.premium, limited_by: b.standard_limit, sell_in_lots_of: b.lot,
+      return text(list.map((b) => ({ battery: b.name, active: b.active, collection: b.collection || 'ORPHAN', target_packs: b.target, premium_percent: b.premium_percent, packs_standard: b.standard, packs_premium_first: b.premium, limited_by: b.standard_limit, sell_in_lots_of: b.lot,
         parts: b.parts.map((p) => ({ part: p.name, qty_per_battery: p.qty, unit: p.unit, options: p.options.map((x) => ({ material: x.material || undefined, share_percent: x.share, general: item(x.general), premium: x.premium ? item(x.premium) : undefined })) })) }))); } },
   { name: 'item_history', description: 'Battery Planner: one item by SKU: stock, your notes, and every purchaser with price, comparison with ARB, buying MOQ and bill history.', inputSchema: obj({ sku: SKU }, ['sku']),
     run: (c, me, a) => out(c.planner.itemHistory(a.sku)) },

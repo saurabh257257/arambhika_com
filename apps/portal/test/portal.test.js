@@ -262,11 +262,24 @@ describe('crm', () => {
       assert.equal(page.data.batteries[0].lot, 10);
       assert.equal((await client(s.base).get('/api/export/planner.csv')).status, 401);
       const csv = (await s.admin.get('/api/export/planner.csv')).data;
-      assert.match(csv, /Battery,Zoho collection/); assert.match(csv, /ORPHAN/); assert.match(csv, /Sample Energy,145,-3.33/);
+      assert.match(csv, /Battery,Status,Zoho collection/); assert.match(csv, /ORPHAN/); assert.match(csv, /Sample Energy,145,-3.33/);
       await c.tool('add_customer', { mobile: '9811122233', name: '=HYPERLINK("x")', city: 'Pune, East' });
       const customers = (await s.admin.get('/api/export/customers.csv')).data;
       assert.ok(customers.includes('9811122233,"\'=HYPERLINK(""x"")"'), 'a formula is not run by the spreadsheet');
       assert.ok(customers.includes('"Pune, East"'));
+
+      await c.tool('save_battery', { name: 'Second' });
+      const ids = async () => (await s.admin.get('/api/planner')).data.batteries;
+      let [one, two] = await ids();
+      await s.admin.post('/api/planner/battery/' + two.id, { swap: one.id });
+      assert.deepEqual((await ids()).map((x) => x.name), ['Second', 'P40']);
+      await s.admin.post('/api/planner/battery/' + one.id, { active: false });
+      const off = (await s.admin.get('/api/planner')).data;
+      assert.deepEqual(off.batteries.map((x) => x.active), [true, false]);
+      assert.deepEqual(off.trading, [], 'a switched-off battery holds nothing back and offers nothing');
+      assert.equal((await c.tool('order_plan', {})).batteries.length, 1);
+      assert.equal((await client(s.base).post('/api/planner/battery/' + one.id, { active: true })).status, 401);
+      await c.tool('remove_planner_entry', { what: 'battery', battery: 'Second' });
 
       assert.equal((await c.tool('remove_planner_entry', { what: 'battery', battery: 'P40' })).removed, 'battery');
       assert.deepEqual(await c.tool('get_battery', {}), []);
