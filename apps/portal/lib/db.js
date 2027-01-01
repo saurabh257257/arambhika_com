@@ -55,6 +55,8 @@ function open(dataDir) {
   const plain = (r) => (r ? { ...r } : r);
 
   const tx = (fn) => { db.exec('BEGIN'); try { fn(); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } };
+  // The admin password lives in the server's settings, not here. This row only gives what the admin saves through Claude a name.
+  run("INSERT OR IGNORE INTO members (id, name, username, pass_hash, role, active, created_at) VALUES ('admin', 'Admin', 'admin', 'none', 'admin', 1, ?)", now());
   const repo = {
     db, dataDir,
 

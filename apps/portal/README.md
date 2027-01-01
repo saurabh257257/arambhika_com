@@ -22,6 +22,8 @@ CRM username and password, so every entry carries the person's name. There are n
 Tools: `who_am_i`, `search_customers`, `get_customer`, `refresh_from_zoho`, `add_customer`, `update_customer`, `save_customer_contact`,
 `add_log`, `follow_ups`. No tool deletes anything about customers.
 
+The `admin` sign-in (password from the server settings) works on the website and in Claude.
+
 ## Battery Planner
 
 A second tab. The page only shows things; batteries, parts, purchaser quotes and item notes are added through Claude with

@@ -176,8 +176,7 @@
   function connectionScreen() {
     var url = location.origin + '/mcp';
     view.innerHTML = '<div class="card"><h2>Connect Claude</h2><ol><li>In Claude, open <b>Settings, Connectors, Add custom connector</b>.</li><li>Name: <b>Arambhika CRM</b></li><li>Address: <b>' + esc(url) + '</b> <button class="btn sm" data-copy="' + esc(url) + '" type="button">Copy</button></li>' +
-      '<li>A sign-in page opens. Type your own CRM <b>username and password</b>, so what you save carries your name.</li><li>Check: ask Claude <i>"who am I on the CRM?"</i></li></ol>' +
-      (me.role === 'admin' ? '<div class="muted small">The admin sign-in cannot connect Claude. Use your own username and password.</div>' : '') + '</div>';
+      '<li>A sign-in page opens. Type your CRM <b>username and password</b>.</li><li>Check: ask Claude <i>"who am I on the CRM?"</i></li></ol></div>';
     return Promise.resolve();
   }
   view.addEventListener('click', function (e) { var cp = e.target.closest('[data-copy]'); if (cp && navigator.clipboard) navigator.clipboard.writeText(cp.dataset.copy).then(function () { toast('Copied'); }); });

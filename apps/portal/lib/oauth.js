@@ -17,7 +17,7 @@ function redirectOk(uri) {
   return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]');
 }
 
-function install(app, repo, tries) {
+function install(app, repo, tries, signIn = (u, p) => repo.login(u, p)) {
   const form = express.urlencoded({ extended: false, limit: '20kb' });
   const codes = new Map(); // code -> { memberId, clientId, redirectUri, challenge, exp }; short-lived, lost on restart (the user just signs in again)
 
@@ -64,7 +64,7 @@ function install(app, repo, tries) {
     const t = Date.now(), recent = (tries.get('oa' + req.ip) || []).filter((x) => x > t - 10 * 60 * 1000);
     const again = (msg, status) => res.status(status).set({ 'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store' }).type('html').send(page(req, { clientName: v.client.name, client_id: b.client_id, redirect_uri: b.redirect_uri, state: b.state || '', code_challenge: b.code_challenge, resource: b.resource || '' }, msg));
     if (recent.length >= 10) return again('Too many attempts. Please wait a few minutes.', 429);
-    const m = repo.login(b.username, b.password);
+    const m = signIn(b.username, b.password);
     if (!m) { recent.push(t); tries.set('oa' + req.ip, recent); return again('Wrong username or password', 401); }
     tries.delete('oa' + req.ip);
     const code = b64url(crypto.randomBytes(32));

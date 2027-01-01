@@ -86,9 +86,10 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
   app.get('/index.html', requireUser, (req, res) => res.redirect('/'));
   app.get('/portal.js', requireUser, send('portal.js'));
 
-  oauth.install(app, repo, tries);
+  oauth.install(app, repo, tries, (username, password) => (String(username || '').trim().toLowerCase() === 'admin'
+    ? (safeEqual(password || '', adminPassword) ? repo.member('admin') : null) : repo.login(username, password)));
 
-  // ---- MCP: one address for everyone. Each member signs in with their own username and password (not the browser cookie) ----
+  // ---- MCP: one address for everyone, who signs in with a CRM username and password (not the browser cookie) ----
   app.all('/mcp', async (req, res) => {
     if (req.method !== 'POST') return res.status(405).set('Allow', 'POST').json({ error: 'Use POST' });
     const t = Date.now(), recent = (tries.get('mcp' + req.ip) || []).filter((x) => x > t - 10 * 60 * 1000);

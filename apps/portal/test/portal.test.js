@@ -203,6 +203,17 @@ describe('crm', () => {
     } finally { await s.stop(); }
   });
 
+  test('the admin can connect Claude with the admin password, and what it saves is named Admin', async () => {
+    const s = await boot();
+    try {
+      const c = await claude(s, 'admin', 'admin-secret-1');
+      assert.equal((await c.tool('who_am_i', {})).name, 'Admin');
+      assert.equal((await c.tool('add_customer', { mobile: '9811122233', name: 'Mr Rao' })).saved, true);
+      assert.equal((await c.tool('add_log', { mobile: '9811122233', summary: 'Called' })).type, 'note');
+      assert.equal(s.app.repo.login('admin', 'none'), null, 'the stored row has no password of its own');
+    } finally { await s.stop(); }
+  });
+
   test('Battery Planner: Claude builds a battery from Zoho items; packs, lot, order plan, spare stock and CSV follow', async () => {
     const s = await boot();
     try {
