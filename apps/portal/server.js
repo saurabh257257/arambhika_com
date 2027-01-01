@@ -9,8 +9,7 @@ try {
   app = createApp({
     dataDir: process.env.DATA_DIR || path.join(__dirname, 'data'),
     adminPassword: process.env.ADMIN_PASSWORD || '',
-    // derived, so sharing the Admin Panel's secret never lets one app's cookie work in the other
-    startSync: true,
+    zohoDc: process.env.ZOHO_DC || 'in',
     sessionSecret: process.env.SESSION_SECRET ? require('crypto').createHmac('sha256', process.env.SESSION_SECRET).update('portal').digest('hex') : '',
   });
 } catch (err) {

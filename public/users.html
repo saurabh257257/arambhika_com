@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>All users | Arambhika</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/png" href="/assets/favicon.png" />
+  <link rel="stylesheet" href="/users.css" />
+</head>
+<body>
+  <header class="bar"><a href="/" class="logo"><img src="/assets/logo.png" alt="Arambhika" height="30" /></a><b>All users</b><a class="back" href="/account.html">&larr; My account</a></header>
+  <main>
+    <div id="message" class="card empty">Loading&hellip;</div>
+    <section id="tools" class="card tools" hidden>
+      <label>Search<input id="q" type="search" placeholder="Name, mobile, company, city" /></label>
+      <label>Show<select id="show"><option value="">Everyone</option><option value="orders">Has paid orders</option><option value="pending">Awaiting payment</option><option value="cart">Items in cart</option><option value="saved">Saved products</option><option value="incomplete">Profile not complete</option></select></label>
+      <label>Last seen<select id="since"><option value="0">Any time</option><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></label>
+      <label>State<select id="state"><option value="">All states</option></select></label>
+      <label>Sort by<select id="sort"><option value="seen">Last seen</option><option value="spent">Order value</option><option value="cart">Items in cart</option><option value="name">Name</option></select></label>
+      <span id="count" class="count"></span>
+    </section>
+    <section id="list" class="card wrap" hidden></section>
+  </main>
+  <dialog id="pop"></dialog>
+  <script src="/users.js"></script>
+</body>
+</html>

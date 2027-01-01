@@ -255,6 +255,59 @@ function startSession(req, res, mobile) {
   })
 }
 
+// Site administrators: these mobile numbers may see every user, after signing in with an OTP like anyone else. Without OTP
+// switched on, nobody is an administrator, so the no-OTP test login can never open other people's details.
+const ADMIN_MOBILES = new Set((process.env.ADMIN_MOBILES || '8886772827').split(',').map(cleanMobile).filter(validMobile))
+const isSiteAdmin = (mobile) => otp.isConfigured() && ADMIN_MOBILES.has(mobile)
+function siteAdminRequired(req, res, next) {
+  res.set('Cache-Control', 'private, no-store')
+  const mobile = readSession(req.headers.cookie)
+  if (!mobile) return res.status(401).json({ error: 'Please log in first' })
+  if (!isSiteAdmin(mobile)) return res.status(403).json({ error: 'This page is for the administrator only' })
+  next()
+}
+const noteVisit = (mobile, opts) => { try { testStore.recordVisit(mobile, opts) } catch (err) { console.warn('[visits] not recorded:', err.message) } }
+
+app.get('/api/admin/me', (req, res) => {
+  const mobile = readSession(req.headers.cookie)
+  res.set('Cache-Control', 'private, no-store').json({ admin: Boolean(mobile && isSiteAdmin(mobile)) })
+})
+
+app.get('/api/admin/users', siteAdminRequired, (req, res) => {
+  res.json({
+    users: testStore.listCustomers().map((u) => {
+      const p = u.profile || {}
+      return {
+        mobile: u.mobile,
+        name: [p.firstName, p.lastName].filter(Boolean).join(' '),
+        company: p.gstTradeName || p.gstLegalName || '',
+        email: p.email || '', city: p.city || '', state: p.state || '',
+        orders: u.orders.filter((o) => o.status === 'confirmed').length,
+        pending: u.orders.filter((o) => o.status === 'awaiting_payment').length,
+        spent: u.orders.filter((o) => o.status === 'confirmed').reduce((t, o) => t + (Number(o.total) || 0), 0),
+        cart: Object.keys(u.cart).length,
+        saved: u.wishlist.length,
+        complete: profileStatus(u.profile).complete,
+        lastSeen: u.visits?.lastSeenAt || u.changedAt,
+        logins: u.visits?.logins || 0,
+      }
+    }),
+  })
+})
+
+app.get('/api/admin/users/:mobile', siteAdminRequired, (req, res) => {
+  const u = testStore.listCustomers().find((x) => x.mobile === req.params.mobile)
+  if (!u) return res.status(404).json({ error: 'User not found' })
+  const p = u.profile || {}
+  const profile = Object.fromEntries(['firstName', 'lastName', 'email', 'address', 'city', 'state', 'postalCode', 'gstin', 'gstLegalName', 'gstTradeName'].map((k) => [k, p[k] || '']))
+  res.json({
+    mobile: u.mobile, profile, visits: u.visits, lastSeen: u.visits?.lastSeenAt || u.changedAt,
+    orders: u.orders.map((o) => ({ placedAt: o.placedAt, status: o.status, total: o.total || 0, number: o.zohoSalesOrderNumber || '', items: (o.items || []).map((i) => ({ label: i.label || i.name || '', qty: i.qty })) })),
+    cart: Object.values(u.cart).map((i) => ({ name: i?.name || i?.label || '', qty: i?.qty, unit: i?.unit || '' })),
+    saved: u.wishlist.map((w) => w.name),
+  })
+})
+
 app.get('/api/test-auth/config', (req, res) => {
   res.json({ otp: otp.isConfigured(), otpLength: otp.otpLength(), testMode: !otp.isConfigured() })
 })
@@ -315,6 +368,7 @@ app.post('/api/test-auth/verify-otp', express.json(), async (req, res) => {
   }
 
   startSession(req, res, mobile)
+  noteVisit(mobile, { login: true })
   const profile = testStore.getProfile(mobile)
   // isNew tells the page to walk a first-time customer to their profile.
   res.json({ ok: true, mobile, profile, cart: testStore.getCart(mobile), isNew: !profile })
@@ -322,6 +376,7 @@ app.post('/api/test-auth/verify-otp', express.json(), async (req, res) => {
 
 app.get('/api/test-auth/me', (req, res) => {
   const mobile = readSession(req.headers.cookie)
+  if (mobile) noteVisit(mobile)
   res.json(mobile ? { loggedIn: true, mobile } : { loggedIn: false })
 })
 

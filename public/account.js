@@ -90,6 +90,8 @@
     await loadProfile();
     updateSidebar();
     showDashboard();
+    // the administrator also gets a way to every user
+    fetch("/api/admin/me").then((r) => r.json()).then((a) => { const link = document.getElementById("acctAdminLink"); if (link) link.hidden = !a.admin; }).catch(() => {});
     mountProfileForm();
     const requestedTab = new URLSearchParams(location.search).get("tab");
     switchTab(requestedTab || "dashboard");

@@ -29,47 +29,12 @@ const NEW_TABLES = `
     id TEXT PRIMARY KEY, customer_mobile TEXT NOT NULL REFERENCES customers(mobile), interaction_id TEXT REFERENCES interactions(id),
     name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', by_member TEXT NOT NULL REFERENCES members(id), at TEXT NOT NULL
   );
-  CREATE TABLE IF NOT EXISTS vendors (
-    mobile TEXT PRIMARY KEY CHECK (length(mobile) = 10),
-    name TEXT NOT NULL, company TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT '',
-    gstin TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', created_by TEXT REFERENCES members(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS books_docs (
+  CREATE TABLE IF NOT EXISTS zoho_docs (
     customer_mobile TEXT NOT NULL REFERENCES customers(mobile), kind TEXT NOT NULL, number TEXT NOT NULL,
     date TEXT, due_date TEXT, expiry TEXT, total REAL NOT NULL DEFAULT 0, balance REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT '',
-    shipped TEXT NOT NULL DEFAULT '', invoiced TEXT NOT NULL DEFAULT '', payment_expected TEXT, lines TEXT NOT NULL DEFAULT '[]',
-    synced_at TEXT NOT NULL, synced_by TEXT NOT NULL REFERENCES members(id), PRIMARY KEY (customer_mobile, kind, number)
+    synced_at TEXT NOT NULL, synced_by TEXT NOT NULL, PRIMARY KEY (customer_mobile, kind, number)
   );
-  CREATE TABLE IF NOT EXISTS items (
-    id TEXT PRIMARY KEY, sku TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', price REAL, stock REAL, unit TEXT NOT NULL DEFAULT '',
-    moq REAL, description TEXT NOT NULL DEFAULT '', image_url TEXT NOT NULL DEFAULT '', collections TEXT NOT NULL DEFAULT '[]', handle TEXT NOT NULL DEFAULT '', synced_at TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS vendor_items (
-    vendor_mobile TEXT NOT NULL REFERENCES vendors(mobile), item_id TEXT NOT NULL REFERENCES items(id), added_by TEXT NOT NULL, added_at TEXT NOT NULL, PRIMARY KEY (vendor_mobile, item_id)
-  );
-  CREATE TABLE IF NOT EXISTS notes (
-    id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('vendor', 'item')), key TEXT NOT NULL, text TEXT NOT NULL, by_member TEXT NOT NULL REFERENCES members(id), at TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS notes_key ON notes(kind, key, at);
-  CREATE TABLE IF NOT EXISTS attachments (
-    id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('vendor', 'item')), key TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '',
-    by_member TEXT NOT NULL REFERENCES members(id), at TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS attachments_key ON attachments(kind, key, at);
-  CREATE TABLE IF NOT EXISTS up_folders (
-    id TEXT PRIMARY KEY, name TEXT NOT NULL, parent_id TEXT NOT NULL DEFAULT '', by_name TEXT NOT NULL, at TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS up_files (
-    id TEXT PRIMARY KEY, name TEXT NOT NULL, folder_id TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL, by_name TEXT NOT NULL, at TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS up_files_folder ON up_files(folder_id);
-  CREATE TABLE IF NOT EXISTS vendor_offers (
-    id TEXT PRIMARY KEY, vendor_mobile TEXT NOT NULL REFERENCES vendors(mobile), item_id TEXT REFERENCES items(id), item_text TEXT NOT NULL,
-    rate REAL NOT NULL, unit TEXT NOT NULL DEFAULT '', quantity TEXT NOT NULL DEFAULT '', valid_till TEXT, note TEXT NOT NULL DEFAULT '',
-    offer_date TEXT NOT NULL, by_member TEXT NOT NULL REFERENCES members(id), at TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS offers_vendor ON vendor_offers(vendor_mobile, offer_date);
-  CREATE INDEX IF NOT EXISTS offers_item ON vendor_offers(item_id, offer_date);
+  CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
 function ensure(db, dataDir) {
@@ -103,7 +68,7 @@ function ensure(db, dataDir) {
     `);
   }
   upgrade(db);
-  upgradeVendors(db);
+  simplify(db, dataDir);
 }
 
 // columns added after the first release, and the move from "non-trader" to "OEM"
@@ -116,10 +81,22 @@ function upgrade(db) {
   db.exec("UPDATE customers SET buyer_type = 'oem' WHERE buyer_type = 'non_trader'");
 }
 
-// vendor details added after the first release (done separately so a brand new database is not affected)
-function upgradeVendors(db) {
-  const cols = db.prepare('PRAGMA table_info(vendors)').all().map((c) => c.name);
-  for (const c of ['address', 'about', 'payment_terms', 'lead_time', 'min_order']) if (!cols.includes(c)) db.exec('ALTER TABLE vendors ADD COLUMN ' + c + " TEXT NOT NULL DEFAULT ''");
+// The CRM is now only about customers. Once, on a database from the fuller portal: delete the supplier records and their files,
+// the shared Uploads folder, the member baskets and the old connection keys. Documents saved from Zoho are kept.
+function simplify(db, dataDir) {
+  const has = (t) => !!db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
+  if (has('books_docs')) {
+    db.exec(`INSERT OR IGNORE INTO zoho_docs (customer_mobile, kind, number, date, due_date, expiry, total, balance, status, synced_at, synced_by)
+      SELECT customer_mobile, kind, number, date, due_date, expiry, total, balance, status, synced_at, synced_by FROM books_docs; DROP TABLE books_docs;`);
+  }
+  if (!db.prepare('PRAGMA table_info(customers)').all().some((c) => c.name === 'zoho_id')) db.exec("ALTER TABLE customers ADD COLUMN zoho_id TEXT NOT NULL DEFAULT ''");
+  if (!db.prepare('PRAGMA table_info(customers)').all().some((c) => c.name === 'zoho_detail')) db.exec('ALTER TABLE customers ADD COLUMN zoho_detail INTEGER NOT NULL DEFAULT 0');
+  if (!['vendors', 'items', 'attachments', 'up_files', 'up_folders'].some(has)) return;
+  if (has('attachments')) for (const a of db.prepare('SELECT id FROM attachments').all()) fs.rmSync(path.join(dataDir, 'files', String(a.id)), { force: true });
+  db.exec(['vendor_offers', 'vendor_items', 'notes', 'attachments', 'vendors', 'items', 'up_files', 'up_folders'].map((t) => 'DROP TABLE IF EXISTS ' + t + ';').join(' '));
+  fs.rmSync(path.join(dataDir, 'uploads'), { recursive: true, force: true });
+  db.exec('UPDATE customers SET owner_id = NULL');
+  if (db.prepare('PRAGMA table_info(members)').all().some((c) => c.name === 'key_hash')) db.exec('UPDATE members SET key_hash = NULL, key_created_at = NULL');
 }
 
-module.exports = { ensure, upgrade, upgradeVendors };
+module.exports = { ensure };

@@ -1,6 +1,7 @@
 User-agent: *
 Allow: /
 Disallow: /admin.html
+Disallow: /users.html
 Disallow: /pi.html
 Disallow: /completed.html
 

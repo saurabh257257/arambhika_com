@@ -11,7 +11,6 @@ try { Database = require('node:sqlite').DatabaseSync; } catch (e) { Database = r
 
 const { ensure } = require('./schema');
 const makeData = require('./data');
-const makeUploads = require('./uploads');
 const TYPES = makeData.ENUMS.TYPES;
 const now = () => new Date().toISOString();
 const id = () => crypto.randomUUID();
@@ -48,8 +47,6 @@ function open(dataDir) {
     );
   `);
   ensure(db, dataDir);
-  // keys for the MCP connection: only a hash is stored, so a key can be shown once and never read back
-  if (!db.prepare('PRAGMA table_info(members)').all().some((c) => c.name === 'key_hash')) db.exec('ALTER TABLE members ADD COLUMN key_hash TEXT; ALTER TABLE members ADD COLUMN key_created_at TEXT; CREATE INDEX members_key ON members(key_hash);');
   if (!db.prepare('PRAGMA table_info(members)').all().some((c) => c.name === 'deleted')) db.exec('ALTER TABLE members ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
   const get = (sql, ...a) => db.prepare(sql).get(...a);
   const all = (sql, ...a) => db.prepare(sql).all(...a);
@@ -58,6 +55,8 @@ function open(dataDir) {
   const plain = (r) => (r ? { ...r } : r);
 
   const tx = (fn) => { db.exec('BEGIN'); try { fn(); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } };
+  // The admin password lives in the server's settings, not here. This row only gives what the admin saves through Claude a name.
+  run("INSERT OR IGNORE INTO members (id, name, username, pass_hash, role, active, created_at) VALUES ('admin', 'Admin', 'admin', 'none', 'admin', 1, ?)", now());
   const repo = {
     db, dataDir,
 
@@ -81,43 +80,23 @@ function open(dataDir) {
       run('UPDATE members SET pass_hash = ? WHERE id = ?', hashPassword(password), mid); run('DELETE FROM oauth_tokens WHERE member_id = ?', mid); audit(by, 'Reset password of ' + get('SELECT username FROM members WHERE id = ?', mid).username);
       return { ok: true };
     },
-    // permanent for the person: their login, key and sign-ins end and they disappear from every list. Their past work keeps their name,
-    // and the customers in their basket go back to unassigned. The admin must type the member's username to confirm.
+    // permanent for the person: their login and sign-ins end and they disappear from every list. Their past work keeps their name.
+    // The admin must type the member's username to confirm.
     deleteMember(mid, confirm, by = 'admin') {
       const m = get('SELECT id, name, username FROM members WHERE id = ? AND deleted = 0', String(mid || ''));
       if (!m) return { error: 'Member not found', status: 404 };
       if (clean(confirm, 40).toLowerCase() !== m.username) return { error: 'Type the member\'s username to confirm' };
-      const n = get('SELECT COUNT(*) AS n FROM customers WHERE owner_id = ?', m.id).n;
       tx(() => {
-        run('UPDATE customers SET owner_id = NULL WHERE owner_id = ?', m.id);
         run('DELETE FROM oauth_tokens WHERE member_id = ?', m.id);
-        run('UPDATE members SET deleted = 1, active = 0, key_hash = NULL, key_created_at = NULL, username = ? WHERE id = ?', 'deleted-' + m.id.slice(0, 8), m.id);
+        run('UPDATE members SET deleted = 1, active = 0, username = ? WHERE id = ?', 'deleted-' + m.id.slice(0, 8), m.id);
       });
-      audit(by, 'DELETED member ' + m.name + ' (' + m.username + '); ' + n + ' customer' + (n === 1 ? '' : 's') + ' went back to unassigned');
-      return { ok: true, name: m.name, unassigned: n };
+      audit(by, 'DELETED member ' + m.name + ' (' + m.username + ')');
+      return { ok: true, name: m.name };
     },
     setActive(mid, active, by = 'admin') {
       if (!get('SELECT id FROM members WHERE id = ?', mid)) return { error: 'Member not found', status: 404 };
       run('UPDATE members SET active = ? WHERE id = ?', active ? 1 : 0, mid); if (!active) run('DELETE FROM oauth_tokens WHERE member_id = ?', mid); audit(by, (active ? 'Switched on ' : 'Switched off ') + get('SELECT username FROM members WHERE id = ?', mid).username);
       return { ok: true };
-    },
-    createKey(mid) {
-      if (!get('SELECT id FROM members WHERE id = ?', mid)) return { error: 'Member not found', status: 404 };
-      const key = 'pk_' + crypto.randomBytes(32).toString('base64url');
-      run('UPDATE members SET key_hash = ?, key_created_at = ? WHERE id = ?', crypto.createHash('sha256').update(key).digest('hex'), now(), mid);
-      audit(mid, 'Made a new connection key');
-      return { key };
-    },
-    revokeKey(mid, by = 'admin') {
-      if (!get('SELECT id FROM members WHERE id = ?', mid)) return { error: 'Member not found', status: 404 };
-      run('UPDATE members SET key_hash = NULL, key_created_at = NULL WHERE id = ?', mid); run('DELETE FROM oauth_tokens WHERE member_id = ?', mid); audit(by, 'Revoked the connection key of ' + get('SELECT username FROM members WHERE id = ?', mid).username);
-      return { ok: true };
-    },
-    keyInfo: (mid) => { const r = get('SELECT key_created_at AS at FROM members WHERE id = ? AND key_hash IS NOT NULL', mid); return r ? { at: r.at } : null; },
-    memberByKey(key) {
-      if (!/^pk_[A-Za-z0-9_-]{20,80}$/.test(String(key || ''))) return null;
-      const m = get('SELECT id, name, username, role FROM members WHERE key_hash = ? AND active = 1', crypto.createHash('sha256').update(String(key)).digest('hex'));
-      return m ? { ...m } : null;
     },
     // ---- sign-in for the Claude apps (OAuth): clients, and short-lived access tokens with rotating refresh tokens ----
     saveClient(name, redirectUris) { const c = { id: 'c_' + crypto.randomBytes(16).toString('hex'), name: clean(name, 80) || 'Claude', redirect_uris: redirectUris, created_at: now() }; run('INSERT INTO oauth_clients (id, name, redirect_uris, created_at) VALUES (?, ?, ?, ?)', c.id, c.name, JSON.stringify(redirectUris), c.created_at); return c; },
@@ -145,7 +124,6 @@ function open(dataDir) {
       return m ? this.issueTokens(m.id, clientId) : null;
     },
     revokeTokens: (mid) => run('DELETE FROM oauth_tokens WHERE member_id = ?', mid),
-    memberByUsername: (u) => plain(get('SELECT id, name, username FROM members WHERE username = ? AND active = 1', clean(u, 40).toLowerCase())),
     login(username, password) {
       const m = get('SELECT * FROM members WHERE username = ? AND active = 1', clean(username, 40).toLowerCase());
       return m && checkPassword(password, m.pass_hash) ? { id: m.id, name: m.name, username: m.username, role: m.role } : null;
@@ -155,7 +133,6 @@ function open(dataDir) {
     close: () => db.close(),
   };
   Object.assign(repo, makeData({ get, all, run, audit, plain, dataDir, tx }));
-  Object.assign(repo, makeUploads({ get, all, run, audit, plain, dataDir }));
   return repo;
 }
 
