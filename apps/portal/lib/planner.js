@@ -44,8 +44,10 @@ function createPlanner(repo) {
     if (get('SELECT id FROM pl_items WHERE zoho_item_id = ?', id)) run('UPDATE pl_items SET sku = ?, name = ?, unit = ?, stock = ?, rate = ?, hsn = ?, gst = ?, zoho_moq = ?, synced_at = ? WHERE zoho_item_id = ?', ...v, id);
     else run('INSERT INTO pl_items (sku, name, unit, stock, rate, hsn, gst, zoho_moq, synced_at, zoho_item_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', ...v, id);
   }
+  // "ARB" means the benchmark, however Zoho spells the company's full name
+  const namedPurchaser = (name) => (/^arb$/i.test(name) && get('SELECT * FROM pl_purchasers WHERE benchmark = 1')) || get('SELECT * FROM pl_purchasers WHERE name = ?', name);
   function purchaserFor(name, vendorId) {
-    const found = (vendorId && get('SELECT * FROM pl_purchasers WHERE zoho_vendor_id = ?', vendorId)) || get('SELECT * FROM pl_purchasers WHERE name = ?', name);
+    const found = (vendorId && get('SELECT * FROM pl_purchasers WHERE zoho_vendor_id = ?', vendorId)) || namedPurchaser(name);
     if (found) { if (vendorId && !found.zoho_vendor_id) run('UPDATE pl_purchasers SET zoho_vendor_id = ? WHERE id = ?', vendorId, found.id); return found.id; }
     return Number(run('INSERT INTO pl_purchasers (name, zoho_vendor_id, benchmark) VALUES (?, ?, ?)', name, vendorId || null, /^arb$/i.test(name) ? 1 : 0).lastInsertRowid);
   }
@@ -148,7 +150,7 @@ function createPlanner(repo) {
 
   function savePurchaser(a) {
     const name = clean(a.name, 100); if (!name) return { error: 'The purchaser needs a name' };
-    const old = get('SELECT * FROM pl_purchasers WHERE name = ?', name);
+    const old = namedPurchaser(name);
     const id = old ? old.id : purchaserFor(name, clean(a.zoho_vendor_id, 40));
     if (a.phone) run('UPDATE pl_purchasers SET phone = ? WHERE id = ?', clean(a.phone, 30), id);
     if (a.zoho_vendor_id) run('UPDATE pl_purchasers SET zoho_vendor_id = ? WHERE id = ?', clean(a.zoho_vendor_id, 40), id);
@@ -160,7 +162,7 @@ function createPlanner(repo) {
     const item = bySku(a.sku); if (!item) return noSku(a.sku);
     const price = num(a.price); if (!(price > 0)) return { error: 'The price per unit must be above zero' };
     const p = savePurchaser({ name: a.purchaser, phone: a.phone }); if (p.error) return p;
-    const id = get('SELECT id FROM pl_purchasers WHERE name = ?', clean(a.purchaser, 100)).id;
+    const id = namedPurchaser(clean(a.purchaser, 100)).id;
     const old = get('SELECT * FROM pl_quotes WHERE purchaser_id = ? AND item_id = ?', id, item.id);
     const moq = num(a.buy_moq) != null ? Math.max(0, num(a.buy_moq)) : old ? old.buy_moq : 0, days = num(a.delivery_days) != null ? Math.max(0, Math.round(num(a.delivery_days))) : old ? old.lead_days : null;
     run('INSERT OR REPLACE INTO pl_quotes (purchaser_id, item_id, price, buy_moq, lead_days, quoted_on, by_name) VALUES (?, ?, ?, ?, ?, ?, ?)', id, item.id, price, moq, days, now().slice(0, 10), by);
@@ -181,7 +183,7 @@ function createPlanner(repo) {
 
   function remove(a) {
     if (a.what === 'quote') {
-      const item = bySku(a.sku), p = get('SELECT id FROM pl_purchasers WHERE name = ?', clean(a.purchaser, 100));
+      const item = bySku(a.sku), p = namedPurchaser(clean(a.purchaser, 100));
       if (!item || !p || !run('DELETE FROM pl_quotes WHERE purchaser_id = ? AND item_id = ?', p.id, item.id).changes) return { error: 'No such quote' };
       return { removed: 'quote', sku: item.sku };
     }

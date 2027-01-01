@@ -225,6 +225,11 @@ describe('crm', () => {
       assert.deepEqual(gland.orphans, ['Nickel']);
       assert.equal((await c.tool('save_quote', { purchaser: 'ARB', sku: 'PG7-BRS', price: 32, buy_moq: 50 })).saved, true);
 
+      await c.tool('save_purchaser', { name: 'Sample Energy', benchmark: true });
+      assert.equal((await c.tool('save_quote', { purchaser: 'arb', sku: 'PG7-PLA', price: 7 })).purchaser, 'Sample Energy', '"ARB" is whoever is marked as the benchmark');
+      await c.tool('remove_planner_entry', { what: 'quote', purchaser: 'arb', sku: 'PG7-PLA' });
+      await c.tool('save_purchaser', { name: 'ARB', benchmark: true });
+
       const [b] = await c.tool('get_battery', {});
       // cells: 1000 general + 560 premium at 10 each; brass: 20 at 0.6 each = 33 packs; plastic MOQ 20 at 2 per battery = lots of 10
       assert.deepEqual([b.packs_standard, b.packs_premium_first, b.sell_in_lots_of, b.limited_by], [33, 33, 10, 'Gland · Brass']);
