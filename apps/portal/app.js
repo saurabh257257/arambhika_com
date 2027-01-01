@@ -8,6 +8,8 @@ const { open, TYPES } = require('./lib/db');
 const mcp = require('./lib/mcp');
 const oauth = require('./lib/oauth');
 const { createZoho } = require('./lib/zoho');
+const { createPlanner } = require('./lib/planner');
+const { toCsv, customerRows } = require('./lib/csv');
 
 const safeEqual = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
@@ -16,7 +18,8 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
   const secret = sessionSecret || crypto.randomBytes(32).toString('hex');
   const repo = open(dataDir);
   const zoho = createZoho(repo, { fetchFn: fetchFn || fetch, dc: zohoDc, gap: zohoGap });
-  const ctx = { repo, zoho };
+  const planner = createPlanner(repo);
+  const ctx = { repo, zoho, planner };
 
   const app = express();
   app.set('trust proxy', 1);
@@ -77,6 +80,8 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
   app.get('/login.html', (req, res, next) => (sessionUser(req) ? res.redirect('/') : send('login.html')(req, res, next)));
   app.get('/login.js', send('login.js'));
   app.get('/style.css', send('style.css'));
+  app.get('/planner.css', send('planner.css'));
+  app.get('/planner.js', requireUser, send('planner.js'));
   app.get('/', requireUser, send('index.html'));
   app.get('/index.html', requireUser, (req, res) => res.redirect('/'));
   app.get('/portal.js', requireUser, send('portal.js'));
@@ -129,6 +134,22 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
     if (String((req.body || {}).confirm || '') !== c.mobile) return res.status(400).json({ error: 'Type the customer\'s mobile number to confirm' });
     const r = repo.deleteCustomer(c.mobile, req.user.id); answer(res, r, r);
   });
+  // ---- Battery Planner (view only; things are added through Claude) ----
+  app.get('/api/planner', (req, res) => res.json({ ...planner.overview(), refresh: zoho.plannerState() }));
+  app.get('/api/planner/order', (req, res) => { const r = planner.orderPlan({ battery: String(req.query.battery || ''), packs: req.query.packs, premium_percent: req.query.premium }); answer(res, r, r); });
+  app.get('/api/planner/refresh', (req, res) => res.json(zoho.plannerState()));
+  app.post('/api/planner/refresh', (req, res) => {
+    if (!zoho.status().connected) return res.status(400).json({ error: 'Zoho Books is not connected yet' });
+    zoho.pullPlanner(planner).catch(() => {});
+    res.json(zoho.plannerState());
+  });
+
+  // ---- CSV downloads ----
+  const csv = (res, name, rows) => res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'private, no-store',
+    'Content-Disposition': 'attachment; filename="arambhika-' + name + '-' + new Date().toISOString().slice(0, 10) + '.csv"' }).send(toCsv(rows));
+  app.get('/api/export/customers.csv', (req, res) => csv(res, 'customers', customerRows(repo)));
+  app.get('/api/export/planner.csv', (req, res) => csv(res, 'battery-planner', planner.exportRows()));
+
   // ---- connecting Zoho Books (admin only). The keys are typed on the CRM page and kept in its database. ----
   const callback = (req) => req.protocol + '://' + req.get('host') + '/zoho/callback';
   app.get('/api/zoho', requireAdmin, (req, res) => res.json({ ...zoho.status(), sync: zoho.lastSync(), redirectUri: callback(req) }));
@@ -137,6 +158,10 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
     if (!/^[\w.]{10,100}$/.test(clientId) || !/^\w{10,100}$/.test(clientSecret)) return res.status(400).json({ error: 'Paste the Client ID and Client Secret from api-console.zoho.in' });
     const exp = String(Date.now() + 10 * 60 * 1000);
     res.json({ url: zoho.begin({ clientId, clientSecret, redirectUri: callback(req), state: exp + '.' + sign('zoho' + exp) }) });
+  });
+  app.post('/api/zoho/reapprove', requireAdmin, (req, res) => {
+    const exp = String(Date.now() + 10 * 60 * 1000), url = zoho.reapprove({ redirectUri: callback(req), state: exp + '.' + sign('zoho' + exp) });
+    return url ? res.json({ url }) : res.status(400).json({ error: 'Connect Zoho first' });
   });
   app.post('/api/zoho/disconnect', requireAdmin, (req, res) => { zoho.disconnect(); res.json({ ok: true }); });
   // Zoho sends the admin back here. The signed state proves the request started on this server a few minutes ago.

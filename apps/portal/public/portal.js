@@ -165,8 +165,9 @@
         (z.sync ? '<div class="muted small">Last pull ' + when(z.sync.at) + (z.sync.error ? '. Problem: ' + esc(z.sync.error) : ': ' + z.sync.added + ' new customers, ' + z.sync.documents + ' documents') + '</div>' : '') +
         '<ol class="small"><li>Open <b>api-console.zoho.in</b> and choose <b>Add Client</b>, then <b>Server-based Applications</b>.</li><li>Client name: <b>Arambhika CRM</b>. Homepage: <b>' + esc(location.origin) + '</b></li><li>Authorized Redirect URI: <b>' + esc(z.redirectUri) + '</b></li><li>Copy the Client ID and Client Secret into the boxes below and press Connect. Approve on the Zoho page.</li></ol>' +
         '<form id="zf" class="row"><label>Client ID<input name="clientId" value="' + esc(z.clientId) + '" required autocomplete="off"></label><label>Client Secret<input name="clientSecret" type="password" required autocomplete="off"></label><button class="btn fit" type="submit">Connect</button></form>' +
-        (z.connected ? '<div><button class="btn ghost sm" id="zoff" type="button">Disconnect</button></div>' : '') + '</div>';
+        (z.connected ? '<div class="banner">The Battery Planner reads purchase bills. If it says bills are not allowed, press <b>Approve again</b> and accept on the Zoho page. <button class="btn sm" id="zre" type="button">Approve again</button></div><div><button class="btn ghost sm" id="zoff" type="button">Disconnect</button></div>' : '') + '</div>';
       $('zf').addEventListener('submit', function (e) { e.preventDefault(); api('POST', '/api/zoho/connect', { clientId: e.target.clientId.value, clientSecret: e.target.clientSecret.value }).then(function (x) { location.assign(x.url); }).catch(fail); });
+      if ($('zre')) $('zre').addEventListener('click', function () { api('POST', '/api/zoho/reapprove', {}).then(function (x) { location.assign(x.url); }).catch(fail); });
       if ($('zoff')) $('zoff').addEventListener('click', function () { if (window.confirm('Disconnect Zoho Books? Refresh stops working until you connect again.')) api('POST', '/api/zoho/disconnect', {}).then(function () { return zohoScreen(''); }).catch(fail); });
     });
   }
@@ -184,18 +185,24 @@
   // ---------- shell ----------
   // one screen, Customers. Everything else sits under Settings, top right.
   function drawMenu() {
-    var list = [['customers', 'Customers']].concat(me.role === 'admin' ? [['zoho', 'Zoho Books']] : []).concat([['connection', 'Connect Claude']]);
+    var list = (me.role === 'admin' ? [['zoho', 'Zoho Books']] : []).concat([['connection', 'Connect Claude']]);
     $('menu').innerHTML = list.map(function (t) { return '<a href="#' + t[0] + '">' + esc(t[1]) + '</a>'; }).join('');
   }
   function openMenu(on) { $('menu').hidden = !on; $('gear').setAttribute('aria-expanded', String(on)); }
-  $('gear').addEventListener('click', function (e) { e.stopPropagation(); openMenu($('menu').hidden); });
-  document.addEventListener('click', function () { openMenu(false); });
+  function openDownloads(on) { $('dlmenu').hidden = !on; $('dl').setAttribute('aria-expanded', String(on)); }
+  $('dl').addEventListener('click', function (e) { e.stopPropagation(); openMenu(false); openDownloads($('dlmenu').hidden); });
+  $('gear').addEventListener('click', function (e) { e.stopPropagation(); openDownloads(false); openMenu($('menu').hidden); });
+  document.addEventListener('click', function () { openMenu(false); openDownloads(false); });
   function route() {
     var h = location.hash.replace(/^#/, '') || 'customers', parts = h.split('/');
     seq++;
     drawMenu(); openMenu(false);
+    var tabOn = parts[0] === 'planner' ? 'planner' : parts[0] === 'zoho' || parts[0] === 'connection' ? '' : 'customers';
+    ['customers', 'planner'].forEach(function (t) { $('t-' + t).classList.toggle('on', t === tabOn); });
+    document.body.classList.toggle('wide', tabOn === 'planner');
+    var my = seq;
     var arg = decodeURIComponent(parts[1] || '');
-    var screen = parts[0] === 'customer' && arg ? customerScreen(arg) : parts[0] === 'connection' ? connectionScreen() : parts[0] === 'zoho' && me.role === 'admin' ? zohoScreen(arg) : customersScreen();
+    var screen = parts[0] === 'planner' ? window.plannerScreen({ view: view, api: api, toast: toast, fail: fail, when: when, still: function () { return function () { return my === seq; }; } }) : parts[0] === 'customer' && arg ? customerScreen(arg) : parts[0] === 'connection' ? connectionScreen() : parts[0] === 'zoho' && me.role === 'admin' ? zohoScreen(arg) : customersScreen();
     return screen.catch(function (e) { view.innerHTML = '<div class="card"><div class="err">' + esc(e.message) + '</div></div>'; });
   }
   // a row with data-go opens that page

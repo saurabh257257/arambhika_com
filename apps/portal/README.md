@@ -20,7 +20,20 @@ One address for everyone, `https://<CRM address>/mcp`. In Claude: Settings, Conn
 CRM username and password, so every entry carries the person's name. There are no keys or personal addresses.
 
 Tools: `who_am_i`, `search_customers`, `get_customer`, `refresh_from_zoho`, `add_customer`, `update_customer`, `save_customer_contact`,
-`add_log`, `follow_ups`. There is no delete tool.
+`add_log`, `follow_ups`. No tool deletes anything about customers.
+
+## Battery Planner
+
+A second tab. The page only shows things; batteries, parts, purchaser quotes and item notes are added through Claude with
+`save_battery`, `save_part`, `link_sku`, `save_purchaser`, `save_quote`, `save_item_details`; read with `get_battery`, `item_history`,
+`order_plan`, `trading_stock`; and `remove_planner_entry` removes a battery, part or quote. **Refresh from Zoho** (or `planner_refresh`)
+reads items, stock and purchase bills. Bills need the `ZohoBooks.bills.READ` scope: Settings, Zoho Books, **Approve again**.
+
+- A **sale MOQ** comes from a Zoho item custom field called `Sale MOQ` (`cf_sale_moq`) if there is one, else from `save_item_details`.
+- Premium and general are separate slots on a part. A part with material options gets a 10% buffer in the order plan.
+- The collection name is typed through Claude; the CRM does not read collections from Zoho Commerce.
+
+**Download** (top right) gives customers or the planner as CSV. Any signed-in member can see the planner, including purchase prices, and download both.
 
 ## Storage, running, deploying
 

@@ -21,13 +21,21 @@ function client(base) {
 
 // a pretend Zoho Books with one customer contact (mobile typed with spaces), and a vendor on another number
 function zohoBooks() {
-  const state = { calls: [], failInvoices: false, contacts: [], invoices: [{ invoice_number: 'INV-1', date: '2026-11-01', due_date: '2026-11-15', total: 20000, balance: 5000, status: 'overdue' }] };
+  const item = (item_id, sku, name, stock, extra = {}) => ({ item_id, sku, name, unit: 'pcs', stock_on_hand: stock, rate: 10, ...extra });
+  const bill = (bill_id, vendor_name, date, rows) => ({ bill_id, bill_number: bill_id.toUpperCase(), vendor_id: 'v-' + vendor_name, vendor_name, date, status: 'open', last_modified_time: date, line_items: rows.map(([item_id, quantity, rate], n) => ({ line_item_id: bill_id + n, item_id, quantity, rate })) });
+  const state = { noBills: false,
+    items: [item('i-cell', 'CEL-1', 'Cell 6Ah', 1000, { rate: 175 }), item('i-pcell', 'PCEL-1', 'Cell 6Ah premium', 560, { rate: 210 }), item('i-pla', 'PG7-PLA', 'Gland plastic', 150, { cf_sale_moq: 20 }), item('i-brs', 'PG7-BRS', 'Gland brass', 20)],
+    bills: [bill('b1', 'ARB', '2026-11-01', [['i-cell', 100, 153]]), bill('b2', 'ARB', '2026-12-01', [['i-cell', 100, 150]]), bill('b3', 'Sample Energy', '2026-12-05', [['i-cell', 200, 145]])],
+    calls: [], failInvoices: false, contacts: [], invoices: [{ invoice_number: 'INV-1', date: '2026-11-01', due_date: '2026-11-15', total: 20000, balance: 5000, status: 'overdue' }] };
   const contact = { contact_id: 'z1', contact_name: 'Rao Traders', contact_type: 'customer', company_name: 'Rao Traders Pvt Ltd', email: 'rao@example.com', gst_no: '27ABCDE1234F1Z5', contact_persons: [{ mobile: '+91 98111 22233' }], billing_address: { address: '12 MG Road', street2: 'Camp', city: 'Pune', state: 'Maharashtra', zip: '411001' } };
   state.fetch = async (url, opts = {}) => {
     const u = new URL(url), reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
     state.calls.push((opts.method || 'GET') + ' ' + u.pathname);
     if (u.pathname === '/oauth/v2/token') return reply({ access_token: 'at', refresh_token: 'rt', expires_in: 3600 });
     const p = u.pathname.replace('/books/v3', ''), ok = (o) => reply({ code: 0, ...o });
+    if (p === '/items') return ok({ items: state.items, page_context: { has_more_page: false } });
+    if (p === '/bills') return state.noBills ? reply({ code: 57, message: 'You are not authorized to perform this operation' }, 401) : ok({ bills: state.bills.map(({ line_items, ...b }) => b), page_context: { has_more_page: false } });
+    if (p.startsWith('/bills/')) return ok({ bill: state.bills.find((b) => b.bill_id === p.slice(7)) });
     if (p === '/organizations') return ok({ organizations: [{ organization_id: '60001', name: 'Arambhika', is_default_org: true }] });
     if (p === '/invoices/i1') return ok({ invoice: { total: 118, sub_total: 100, tax_total: 18, line_items: [{ name: 'Nickel strip', quantity: 5, unit: 'kg', rate: 20, item_total: 100 }] } });
     if (p === '/contacts') return ok({ contacts: u.searchParams.get('search_text') === 'Mr Rao' ? [{ contact_id: 'z1' }] : u.searchParams.get('contact_type') === 'customer' && !u.searchParams.get('phone_contains') && !u.searchParams.get('search_text') ? state.contacts : [], page_context: { has_more_page: false } });
@@ -96,7 +104,7 @@ describe('crm', () => {
       member(s);
       const c = await claude(s, 'vikas', 'vikas-pass-1234');
       const names = (await c.rpc('tools/list')).result.tools.map((t) => t.name);
-      assert.deepEqual(names, ['who_am_i', 'search_customers', 'get_customer', 'refresh_from_zoho', 'add_customer', 'update_customer', 'save_customer_contact', 'add_log', 'follow_ups']);
+      assert.deepEqual(names, ['who_am_i', 'search_customers', 'get_customer', 'refresh_from_zoho', 'add_customer', 'update_customer', 'save_customer_contact', 'add_log', 'follow_ups', 'planner_refresh', 'find_zoho', 'save_battery', 'save_part', 'link_sku', 'save_purchaser', 'save_quote', 'save_item_details', 'get_battery', 'item_history', 'order_plan', 'trading_stock', 'remove_planner_entry']);
       assert.equal((await c.tool('add_customer', { mobile: '+91 98111-22233', name: 'Mr Rao', looking_for: 'nickel strip' })).saved, true);
       assert.match((await c.tool('add_customer', { mobile: '9811122233', name: 'Again' })).error, /already exists/);
       assert.equal((await c.tool('add_log', { mobile: '9811122233', summary: 'Wants a callback', next_date: '2020-01-01' })).type, 'note');
@@ -192,6 +200,60 @@ describe('crm', () => {
       assert.equal(s.app.repo.db.prepare('SELECT key_hash FROM members').get().key_hash, null);
       assert.ok(!fs.existsSync(path.join(dir, 'uploads'))); assert.ok(!fs.existsSync(path.join(dir, 'files', 'att1')));
       assert.equal(s.app.repo.login('vikas', 'vikas-pass-1234').name, 'Vikas');
+    } finally { await s.stop(); }
+  });
+
+  test('Battery Planner: Claude builds a battery from Zoho items; packs, lot, order plan, spare stock and CSV follow', async () => {
+    const s = await boot();
+    try {
+      member(s);
+      const c = await claude(s, 'vikas', 'vikas-pass-1234');
+      await connectZoho(s);
+      s.zoho.noBills = true;
+      const first = await c.tool('planner_refresh', {});
+      assert.equal(first.items, 4); assert.match(first.bills_error, /Approve again/);
+      s.zoho.noBills = false;
+      const r = await c.tool('planner_refresh', {});
+      assert.deepEqual([r.bills, r.bill_lines], [3, 3]);
+      assert.equal((await c.tool('planner_refresh', {})).bills, 0, 'unchanged bills are not read again');
+
+      assert.equal((await c.tool('save_battery', { name: 'P40', target_packs: 100, premium_percent: 60 })).created, true);
+      assert.match((await c.tool('save_part', { battery: 'P40', part: 'Cell', qty_per_battery: 10, general_sku: 'NOPE' })).error, /No Zoho item/);
+      assert.equal((await c.tool('save_part', { battery: 'P40', part: 'Cell', qty_per_battery: 10, general_sku: 'CEL-1', premium_sku: 'PCEL-1' })).saved, true);
+      assert.match((await c.tool('save_part', { battery: 'P40', part: 'Gland', qty_per_battery: 2, options: [{ material: 'Plastic', share_percent: 50 }, { material: 'Brass', share_percent: 30 }] })).error, /add up to 100/);
+      const gland = await c.tool('save_part', { battery: 'P40', part: 'Gland', qty_per_battery: 2, options: [{ material: 'Plastic', share_percent: 60, general_sku: 'PG7-PLA' }, { material: 'Brass', share_percent: 30, general_sku: 'PG7-BRS' }, { material: 'Nickel', share_percent: 10 }] });
+      assert.deepEqual(gland.orphans, ['Nickel']);
+      assert.equal((await c.tool('save_quote', { purchaser: 'ARB', sku: 'PG7-BRS', price: 32, buy_moq: 50 })).saved, true);
+
+      const [b] = await c.tool('get_battery', {});
+      // cells: 1000 general + 560 premium at 10 each; brass: 20 at 0.6 each = 33 packs; plastic MOQ 20 at 2 per battery = lots of 10
+      assert.deepEqual([b.packs_standard, b.packs_premium_first, b.sell_in_lots_of, b.limited_by], [33, 33, 10, 'Gland · Brass']);
+      assert.equal(b.parts[1].options[2].general, 'ORPHAN'); assert.equal(b.collection, 'ORPHAN');
+
+      const h = await c.tool('item_history', { sku: 'CEL-1' });
+      assert.deepEqual(h.purchasers.map((p) => [p.name, p.price, p.previous, p.vs_benchmark]), [['ARB', 150, 153, null], ['Sample Energy', 145, null, -3.33]]);
+
+      const plan = await c.tool('order_plan', { battery: 'P40', packs: 100, premium_percent: 60 });
+      const cell = plan.order.find((x) => x.sku === 'CEL-1');
+      assert.equal(plan.order.find((x) => x.sku === 'PG7-BRS').first.qty, 50, 'the buying minimum applies');
+      assert.equal(cell, undefined, '400 general cells are needed and 1000 are there');
+      assert.deepEqual([plan.order.find((x) => x.sku === 'PCEL-1').short, plan.not_planned[0].name], [40, 'Gland · Nickel']);
+
+      const spare = await c.tool('trading_stock', {});
+      assert.deepEqual(spare.map((x) => [x.sku, x.qty]), [['CEL-1', 600]], 'plastic has only 18 spare, under its sale MOQ of 20');
+
+      const page = await s.admin.get('/api/planner');
+      assert.equal(page.data.batteries[0].lot, 10);
+      assert.equal((await client(s.base).get('/api/export/planner.csv')).status, 401);
+      const csv = (await s.admin.get('/api/export/planner.csv')).data;
+      assert.match(csv, /Battery,Zoho collection/); assert.match(csv, /ORPHAN/); assert.match(csv, /Sample Energy,145,-3.33/);
+      await c.tool('add_customer', { mobile: '9811122233', name: '=HYPERLINK("x")', city: 'Pune, East' });
+      const customers = (await s.admin.get('/api/export/customers.csv')).data;
+      assert.ok(customers.includes('9811122233,"\'=HYPERLINK(""x"")"'), 'a formula is not run by the spreadsheet');
+      assert.ok(customers.includes('"Pune, East"'));
+
+      assert.equal((await c.tool('remove_planner_entry', { what: 'battery', battery: 'P40' })).removed, 'battery');
+      assert.deepEqual(await c.tool('get_battery', {}), []);
     } finally { await s.stop(); }
   });
 });

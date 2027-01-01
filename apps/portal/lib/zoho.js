@@ -3,7 +3,7 @@
 // refresh(mobile) then reads one customer's address, invoices, quotes and sales orders. Nothing is ever written to Zoho.
 'use strict';
 
-const SCOPES = ['contacts', 'invoices', 'estimates', 'salesorders', 'settings'].map((s) => 'ZohoBooks.' + s + '.READ').join(',');
+const SCOPES = ['contacts', 'invoices', 'estimates', 'salesorders', 'settings', 'bills'].map((s) => 'ZohoBooks.' + s + '.READ').join(',');
 const NOT_CONNECTED = 'The CRM is not connected to Zoho Books yet. The admin connects it once, on the Zoho page of the CRM.';
 const digits = (v) => String(v || '').replace(/\D/g, '').slice(-10);
 const invoiceDoc = (d) => ({ kind: 'invoice', number: d.invoice_number, date: d.date, dueDate: d.due_date, total: d.total, balance: d.balance, status: d.status });
@@ -171,7 +171,50 @@ function createZoho(repo, { fetchFn = fetch, dc = 'in', gap = ADDRESS_GAP_MS } =
     }
   }
 
-  return { detail, status, begin, finish, disconnect, refresh, sync, syncState, lastSync };
+  // ---------- the Battery Planner: items, stock and purchase bills ----------
+  let planner = { running: false, percent: 0, step: '' };
+  async function pullPlanner(store) {
+    if (planner.running) return { error: 'A planner refresh is already running' };
+    if (!status().connected) return { error: NOT_CONNECTED };
+    const at = (percent, step) => { planner = { running: true, percent: Math.round(percent), step }; };
+    const out = { at: new Date().toISOString(), items: 0, bills: 0, bill_lines: 0 };
+    try {
+      at(0, 'Reading items and stock');
+      const items = await all('/items', 'items', { filter_by: 'Status.Active' }, 100);
+      for (const i of items) store.upsertItem(i);
+      store.keepItems(items.map((i) => i.item_id));
+      out.items = items.length;
+      try {
+        at(20, 'Reading purchase bills');
+        const bills = await all('/bills', 'bills', {}, 100);
+        store.keepBills(bills.map((b) => b.bill_id));
+        const todo = bills.filter((b) => !store.billSeen(b));
+        for (let i = 0; i < todo.length; i++) {
+          at(20 + (80 * i) / todo.length, 'Reading bill ' + (i + 1) + ' of ' + todo.length);
+          if (i && gap) await new Promise((r) => setTimeout(r, gap));
+          out.bill_lines += store.saveBill((await get('/bills/' + encodeURIComponent(todo[i].bill_id))).bill);
+          store.markBill(todo[i]);
+          out.bills++;
+        }
+      } catch (e) {
+        out.bills_error = /not authorized/i.test(e.message) ? 'Zoho has not allowed the CRM to read bills yet. The admin approves it once: Settings, Zoho Books, Approve again.' : String(e.message || e).slice(0, 300);
+      }
+    } catch (e) {
+      out.error = String(e.message || e).slice(0, 300);
+    }
+    repo.setSetting('planner_status', JSON.stringify(out));
+    planner = { running: false, percent: out.error ? planner.percent : 100, step: '' };
+    return out;
+  }
+  const plannerState = () => { let last = null; try { last = JSON.parse(repo.setting('planner_status')); } catch (e) { /* never run */ } return { ...planner, connected: status().connected, last }; };
+
+  // approve again with the keys already saved, for when the CRM needs to read something new
+  function reapprove({ redirectUri, state }) {
+    const clientId = repo.setting('zoho_client_id'), clientSecret = repo.setting('zoho_client_secret');
+    return clientId && clientSecret ? begin({ clientId, clientSecret, redirectUri, state }) : null;
+  }
+
+  return { pullPlanner, plannerState, reapprove, detail, status, begin, finish, disconnect, refresh, sync, syncState, lastSync };
 }
 
 module.exports = { createZoho, SCOPES };
