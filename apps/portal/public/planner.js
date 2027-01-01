@@ -72,16 +72,14 @@
     var bar = '<div class="lbar"><button type="button" class="onoff' + (b.active ? ' on' : '') + '" role="switch" aria-checked="' + b.active + '" data-toggle="' + b.id + '"><i></i>' + (b.active ? 'Active' : 'Inactive') + '</button><span class="moves">' +
       '<button type="button" class="mv" data-move="' + b.id + '" data-swap="' + (at > 0 ? list[at - 1].id : '') + '"' + (at > 0 ? '' : ' disabled') + ' aria-label="Move ' + esc(b.name) + ' up" title="Move up">▲</button>' +
       '<button type="button" class="mv" data-move="' + b.id + '" data-swap="' + (at < list.length - 1 ? list[at + 1].id : '') + '"' + (at < list.length - 1 ? '' : ' disabled') + ' aria-label="Move ' + esc(b.name) + ' down" title="Move down">▼</button></span></div>';
-    return '<section class="lane' + (b.active ? '' : ' inactive') + '">' + bar + '<div class="lg"><div class="cellwrap"><div class="cap"></div><button type="button" class="cell" data-open="premium" data-b="' + b.id + '"><span class="fill" style="height:' + level + '%"></span><span class="cin"><b>' + esc(b.name) + '</b><span class="big">' + lots(b.premium, b.lot) + '</span><span>' + (b.lot > 1 ? 'lots × packs' : 'packs') + '</span></span></button>' +
-      '<div class="under">' + (b.collection ? '🔗 ' + esc(b.collection) : orphan('no collection')) + '</div><div class="under">Target ' + num(b.target) + ' · premium ' + num(b.premium_percent) + '%</div></div>' +
+    return '<section class="lane' + (b.active ? '' : ' inactive') + '"><div class="lg"><div class="cellwrap"><div class="cap"></div><button type="button" class="cell" data-open="premium" data-b="' + b.id + '"><span class="fill" style="height:' + level + '%"></span><span class="cin"><b>' + esc(b.name) + '</b><span class="big">' + lots(b.premium, b.lot) + '</span><span>' + (b.lot > 1 ? 'lots × packs' : 'packs') + '</span></span></button>' +
+      '<div class="under">' + (b.collection ? '🔗 ' + esc(b.collection) : orphan('no collection')) + '</div><div class="under">Target ' + num(b.target) + ' · premium ' + num(b.premium_percent) + '%</div>' + bar + '</div>' +
       '<div class="plist">' + (b.lot_set_by ? '<div class="lotline">Sell at least ' + b.lot + ' battery packs, or multiples of ' + b.lot + '. Set by ' + esc(b.lot_set_by.part) + ' (minimum ' + num(b.lot_set_by.moq) + ' ' + esc(b.lot_set_by.unit) + ', ' + num(b.lot_set_by.qty) + ' per battery).</div>' : '') +
       (b.parts.length ? '<div class="ph"><span>' + b.parts.length + ' parts</span><span>Per battery</span><span>MOQ</span><span>Packs per MOQ</span><span>For one lot</span><span></span></div>' + b.parts.map(function (p) { return partRow(b, p); }).join('') : '<div class="empty">No parts yet. Tell Claude: <i>"Add 112 cells per battery to ' + esc(b.name) + '"</i>.</div>') + '</div>' +
       '<div class="result"><button type="button" class="rbtn premium" data-open="premium" data-b="' + b.id + '">★ Premium first<b>' + lots(b.premium, b.lot) + '</b><span>' + lotNote(b.premium, b.lot) + '</span></button>' +
       '<button type="button" class="rbtn" data-open="standard" data-b="' + b.id + '">Standard<b>' + lots(b.standard, b.lot) + '</b><span>' + lotNote(b.standard, b.lot) + '</span></button>' +
       '<button type="button" class="rbtn order" data-open="order" data-b="' + b.id + '">What to order<span>' + (b.target ? 'for ' + num(b.target) + ' packs · ' + (short ? short + ' part' + (short > 1 ? 's' : '') + ' short' : 'in stock') : 'choose a pack count') + '</span></button></div></div></section>';
   }
-
-  function stat(label, value, tone) { return '<div class="stat ' + tone + '"><small>' + label + '</small><b>' + value + '</b></div>'; }
 
   function visible() { return data.batteries.filter(function (b) { return filter === 'all' || b.active === (filter === 'active'); }); }
   function seg() {
@@ -92,12 +90,8 @@
   }
 
   function draw() {
-    // the figures count active batteries only; the list shows whatever the filter asks for
-    var b = data.batteries.filter(function (x) { return x.active; }), list = visible(), short = 0, orph = 0;
-    b.forEach(function (x) { x.parts.forEach(function (p) { var s = partState(x, p); if (s === 'short') short++; }); orph += x.orphans.length + (x.collection ? 0 : 1); });
-    // one header bar; the figures appear once there is a battery to count
-    var head = '<div class="card phead"><div class="between"><h2>Battery Planner</h2><div class="ptools">' + (data.batteries.length ? seg() : '') + '<button class="btn sm" id="prefresh" type="button">&#8635; Refresh from Zoho</button></div></div><div id="pbox"></div>' +
-      (data.batteries.length ? '<div class="stats">' + stat('Active batteries', num(b.length), '') + stat('Parts short', num(short), short ? 'bad' : 'good') + stat('Orphans', num(orph), orph ? 'warn' : 'good') + stat('Spare stock to trade', money(Math.round(data.trading.reduce(function (t, r) { return t + r.value; }, 0))), '') + '</div>' : '') + '</div>';
+    var b = data.batteries.filter(function (x) { return x.active; }), list = visible();
+    var head = '<div class="card phead"><div class="between"><h2>Battery Planner</h2><div class="ptools">' + (data.batteries.length ? seg() : '') + '<button class="btn sm" id="prefresh" type="button">&#8635; Refresh from Zoho</button></div></div><div id="pbox"></div></div>';
     var left = data.batteries.length ? (list.length ? list.map(lane).join('') : '<div class="card empty">No ' + filter + ' batteries.</div>') + (b.length > 1 ? '<div><button class="btn ghost" type="button" data-open="all">One order list for all batteries</button></div>' : '')
       : '<div class="card start"><div class="cap"></div><div class="blank"></div><h3>No batteries yet</h3><p class="muted">Add one through Claude, for example:</p><p class="say">Create a battery 32700 48V 40Ah, target 100 packs, 60% premium, with 112 cells per battery.</p></div>';
     var trade = '<aside class="trade"><h3>Available for trading</h3><p class="muted">Extra stock, not needed for your battery targets and at least one minimum sale quantity. Value at selling price.</p>' +
