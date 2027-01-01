@@ -1,7 +1,7 @@
 // The Battery Planner page. View only: everything on it is added through Claude or read from Zoho Books.
 (function () {
   'use strict';
-  var h, data, timer, opened = {}, filter = 'active';
+  var h, data, timer, opened = {}, filter = 'active', pick = '', cat = '';
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var num = function (n) { return Number(Number(n || 0).toFixed(2)).toLocaleString('en-IN'); };
@@ -67,16 +67,21 @@
       }).join('') + '</div></div></details>';
   }
 
-  // parts under their Zoho category, in the shop's order; parts with no Zoho item together at the end
+  // a part's category comes from its linked items; with none linked it is an orphan
+  function categoryOf(p) {
+    var linked = [];
+    p.options.forEach(function (o) { [o.general, o.premium].forEach(function (id) { if (item(id)) linked.push(item(id)); }); });
+    var c = linked.map(function (i) { return i.category; }).filter(Boolean)[0];
+    return !linked.length ? { name: 'Orphan', rank: 2e9 } : c ? { name: c.name, rank: c.rank } : { name: 'No category', rank: 1e9 };
+  }
+  // parts under their category, in the shop's order; parts with no Zoho item together at the end
   function grouped(b) {
     var groups = {}, list = [];
     b.parts.forEach(function (p) {
-      var linked = [];
-      p.options.forEach(function (o) { [o.general, o.premium].forEach(function (id) { if (item(id)) linked.push(item(id)); }); });
-      var c = linked.map(function (i) { return i.category; }).filter(Boolean)[0];
-      var name = !linked.length ? 'Orphan' : c ? c.name : 'No category';
-      var g = groups[name];
-      if (!g) { g = groups[name] = { name: name, rank: !linked.length ? 2e9 : c ? c.rank : 1e9, parts: [] }; list.push(g); }
+      var c = categoryOf(p);
+      if (cat && c.name !== cat) return;
+      var g = groups[c.name];
+      if (!g) { g = groups[c.name] = { name: c.name, rank: c.rank, parts: [] }; list.push(g); }
       g.parts.push(p);
     });
     return list.sort(function (a, c) { return a.rank - c.rank; }).map(function (g) {
@@ -96,13 +101,26 @@
     return '<section class="lane' + (b.active ? '' : ' inactive') + '"><div class="lg"><div class="cellwrap"><div class="cap"></div><button type="button" class="cell" data-open="premium" data-b="' + b.id + '"><span class="fill" style="height:' + level + '%"></span><span class="cin"><b>' + esc(b.name) + '</b>' + (b.premium == null ? '<span>not available</span>' : '<span class="big">' + lots(b.premium, b.lot) + '</span><span>' + (b.lot > 1 ? 'lots × packs' : 'packs') + '</span>') + '</span></button>' +
       '<div class="under">' + (b.collection ? '🔗 ' + esc(b.collection) : orphan('no collection')) + '</div><div class="under">Target ' + num(b.target) + ' · premium ' + num(b.premium_percent) + '%</div>' + bar + '</div>' +
       '<div class="plist">' + (b.lot_set_by ? '<div class="lotline">Sell at least ' + b.lot + ' battery packs, or multiples of ' + b.lot + '. Set by ' + esc(b.lot_set_by.part) + ' (minimum ' + num(b.lot_set_by.moq) + ' ' + esc(b.lot_set_by.unit) + ', ' + num(b.lot_set_by.qty) + ' per battery).</div>' : '') +
-      (b.parts.length ? '<div class="ph"><span>' + b.parts.length + ' parts</span><span>Per battery</span><span>MOQ</span><span>Packs per MOQ</span><span>For one lot</span><span></span><span>Track</span></div>' + grouped(b) : '<div class="empty">No parts yet. Tell Claude: <i>"Add 112 cells per battery to ' + esc(b.name) + '"</i>.</div>') + '</div>' +
+      (b.parts.length ? '<div class="ph"><span>' + (cat ? b.parts.filter(function (p) { return categoryOf(p).name === cat; }).length + ' of ' : '') + b.parts.length + ' parts</span><span>Per battery</span><span>MOQ</span><span>Packs per MOQ</span><span>For one lot</span><span></span><span>Track</span></div>' + grouped(b) : '<div class="empty">No parts yet. Tell Claude: <i>"Add 112 cells per battery to ' + esc(b.name) + '"</i>.</div>') + '</div>' +
       '<div class="result"><button type="button" class="rbtn premium" data-open="premium" data-b="' + b.id + '">★ Premium first<b>' + count(b.premium, b.lot) + '</b><span>' + countNote(b.premium, b.lot, b.premium_missing) + '</span></button>' +
       '<button type="button" class="rbtn" data-open="standard" data-b="' + b.id + '">Standard<b>' + count(b.standard, b.lot) + '</b><span>' + countNote(b.standard, b.lot, b.standard_missing) + '</span></button>' +
       '<button type="button" class="rbtn order" data-open="order" data-b="' + b.id + '">What to order<span>' + (b.target ? 'for ' + num(b.target) + ' packs · ' + (short ? short + ' part' + (short > 1 ? 's' : '') + ' short' : 'in stock') : 'choose a pack count') + '</span></button></div></div></section>';
   }
 
-  function visible() { return data.batteries.filter(function (b) { return filter === 'all' || b.active === (filter === 'active'); }); }
+  function shownByState() { return data.batteries.filter(function (b) { return filter === 'all' || b.active === (filter === 'active'); }); }
+  function visible() {
+    return shownByState().filter(function (b) { return (!pick || String(b.id) === pick) && (!cat || b.parts.some(function (p) { return categoryOf(p).name === cat; })); });
+  }
+  // drop-downs for one battery and one category; a choice that no longer exists falls back to all
+  function picks() {
+    var batteries = shownByState(), cats = {};
+    batteries.forEach(function (b) { b.parts.forEach(function (p) { var c = categoryOf(p); cats[c.name] = c.rank; }); });
+    if (pick && !batteries.some(function (b) { return String(b.id) === pick; })) pick = '';
+    if (cat && cats[cat] === undefined) cat = '';
+    var opt = function (value, label, chosen) { return '<option value="' + esc(value) + '"' + (value === chosen ? ' selected' : '') + '>' + esc(label) + '</option>'; };
+    return '<select class="pick" id="pbattery" aria-label="Battery">' + opt('', 'All batteries', pick) + batteries.map(function (b) { return opt(String(b.id), b.name, pick); }).join('') + '</select>' +
+      '<select class="pick" id="pcategory" aria-label="Category">' + opt('', 'All categories', cat) + Object.keys(cats).sort(function (a, c) { return cats[a] - cats[c]; }).map(function (n) { return opt(n, n, cat); }).join('') + '</select>';
+  }
   function seg() {
     return '<div class="seg" role="group" aria-label="Show batteries">' + [['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All']].map(function (f) {
       var n = data.batteries.filter(function (b) { return f[0] === 'all' || b.active === (f[0] === 'active'); }).length;
@@ -111,14 +129,17 @@
   }
 
   function draw() {
-    var b = data.batteries.filter(function (x) { return x.active; }), list = visible();
-    var head = '<div class="card phead"><div class="between"><h2>Battery Planner</h2><div class="ptools">' + (data.batteries.length ? seg() : '') + '<button class="btn sm" id="prefresh" type="button">&#8635; Refresh from Zoho</button></div></div><div id="pbox"></div></div>';
-    var left = data.batteries.length ? (list.length ? list.map(lane).join('') : '<div class="card empty">No ' + filter + ' batteries.</div>') + (b.length > 1 ? '<div><button class="btn ghost" type="button" data-open="all">One order list for all batteries</button></div>' : '')
+    var b = data.batteries.filter(function (x) { return x.active; }), drops = data.batteries.length ? picks() : '', list = visible();
+    var head = '<div class="card phead"><div class="between"><h2>Battery Planner</h2><div class="ptools">' + (data.batteries.length ? drops + seg() : '') + '<button class="btn sm" id="prefresh" type="button">&#8635; Refresh from Zoho</button></div></div><div id="pbox"></div></div>';
+    var left = data.batteries.length ? (list.length ? list.map(lane).join('') : '<div class="card empty">No batteries match.</div>') + (b.length > 1 ? '<div><button class="btn ghost" type="button" data-open="all">One order list for all batteries</button></div>' : '')
       : '<div class="card start"><div class="cap"></div><div class="blank"></div><h3>No batteries yet</h3><p class="muted">Add one through Claude, for example:</p><p class="say">Create a battery 32700 48V 40Ah, target 100 packs, 60% premium, with 112 cells per battery.</p></div>';
     var trade = '<aside class="trade"><h3>Available for trading</h3><p class="muted">Extra stock, not needed for your battery targets and at least one minimum sale quantity. Value at selling price.</p>' +
       (data.trading.length ? data.trading.map(function (r) { return '<button type="button" class="trow" data-open="item" data-item="' + r.item_id + '"><span><b>' + esc(r.name) + '</b><small>' + esc(r.sku) + '</small></span><span class="sq"><b>' + num(r.qty) + ' ' + esc(r.unit) + '</b><small>' + money(Math.round(r.value)) + '</small></span></button>'; }).join('') : '<p class="muted">Nothing spare.</p>') + '</aside>';
     h.view.innerHTML = head + (data.batteries.length ? '<div class="pgrid"><div class="left">' + left + '</div>' + trade + '</div>' : left) + '<dialog id="pop"></dialog>';
     $('prefresh').addEventListener('click', function () { $('prefresh').disabled = true; h.api('POST', '/api/planner/refresh', {}).then(watch).catch(function (e) { $('prefresh').disabled = false; h.fail(e); }); });
+    [['pbattery', function (v) { pick = v; }], ['pcategory', function (v) { cat = v; }]].forEach(function (d) {
+      if ($(d[0])) $(d[0]).addEventListener('change', function (e) { d[1](e.target.value); draw(); });
+    });
     status(data.refresh);
   }
 
