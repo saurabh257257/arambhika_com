@@ -87,8 +87,8 @@ function createPlanner(repo) {
     for (const r of all('SELECT id, zoho_item_id FROM pl_items')) if (!keep.has(r.zoho_item_id)) run('UPDATE pl_items SET stock = 0 WHERE id = ?', r.id);
   }
 
-  // ---------- from the online store ----------
-  // Zoho Books items have no category; the store's public product list has Zoho's category for each SKU, in the shop's order.
+  // ---------- from Zoho Commerce ----------
+  // Zoho Books items have no category; Zoho Commerce has one for each SKU in the online store, in the shop's order.
   function saveCategories(list) {
     return tx(() => {
       run('DELETE FROM pl_categories');

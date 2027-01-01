@@ -33,7 +33,9 @@ function zohoBooks() {
     state.calls.push((opts.method || 'GET') + ' ' + u.pathname);
     if (u.pathname === '/oauth/v2/token') return reply({ access_token: 'at', refresh_token: 'rt', expires_in: 3600 });
     const p = u.pathname.replace('/books/v3', ''), ok = (o) => reply({ code: 0, ...o });
-    if (u.pathname === '/products.json') return state.noStore ? reply({}, 500) : reply({ categories: [{ name: 'Cells', Parent: '', products: [{ SKU: 'CEL-1' }] }, { name: 'Glands', Parent: '', products: [{ SKU: 'PG7-PLA' }, { SKU: 'PG7-BRS' }] }] });
+    const store = (o) => reply({ status_code: '0', payload: { pagination: { has_more_page: false }, ...o } });
+    if (u.pathname === '/storefront/api/v1/categories') return store({ categories: [{ category_id: 'c2', name: 'Glands', sibling_order: 2 }, { category_id: 'c1', name: 'Cells', sibling_order: 1 }] });
+    if (u.pathname === '/storefront/api/v1/products') return store({ products: [{ category_id: 'c1', variants: [{ sku: 'CEL-1' }] }, { category_id: 'c2', variants: [{ sku: 'PG7-PLA' }, { sku: 'PG7-BRS' }] }] });
     if (p === '/items') return ok({ items: state.items, page_context: { has_more_page: false } });
     if (p === '/bills') return state.noBills ? reply({ code: 57, message: 'You are not authorized to perform this operation' }, 401) : ok({ bills: state.bills.map(({ line_items, ...b }) => b), page_context: { has_more_page: false } });
     if (p.startsWith('/bills/')) return ok({ bill: state.bills.find((b) => b.bill_id === p.slice(7)) });

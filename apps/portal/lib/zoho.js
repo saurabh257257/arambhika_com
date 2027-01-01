@@ -12,7 +12,7 @@ const orderDoc = (d) => ({ kind: 'order', number: d.salesorder_number, date: d.d
 // Zoho allows about 100 requests a minute, so a long list of addresses is read at a steady pace
 const ADDRESS_GAP_MS = 650;
 
-function createZoho(repo, { fetchFn = fetch, dc = 'in', gap = ADDRESS_GAP_MS, catalogUrl = 'https://www.arambhika.com/products.json' } = {}) {
+function createZoho(repo, { fetchFn = fetch, dc = 'in', gap = ADDRESS_GAP_MS, storeDomain = 'armabhika.zohoecommerce.in' } = {}) {
   const accounts = 'https://accounts.zoho.' + dc, api = 'https://www.zohoapis.' + dc + '/books/v3';
   let access = null; // { token, until }
 
@@ -43,6 +43,32 @@ function createZoho(repo, { fetchFn = fetch, dc = 'in', gap = ADDRESS_GAP_MS, ca
       if (!j.page_context || !j.page_context.has_more_page) break;
     }
     return out;
+  }
+
+  // Zoho Books items have no category. Zoho Commerce's own store feed (public, no sign-in) has the categories and the SKUs in each.
+  async function storeList(path, key) {
+    const out = [];
+    for (let page = 1; page <= 30; page++) {
+      const res = await fetchFn('https://commerce.zoho.' + dc + '/storefront/api/v1/' + path + '?page_number=' + page, { headers: { 'domain-name': storeDomain } });
+      const j = await res.json().catch(() => null);
+      if (!res.ok || !j || String(j.status_code) !== '0') throw new Error('Zoho Commerce did not answer');
+      const rows = (j.payload && j.payload[key]) || [];
+      out.push(...rows);
+      if (!rows.length || !(j.payload.pagination && j.payload.pagination.has_more_page)) break;
+    }
+    return out;
+  }
+  // the categories in the shop's order (each parent followed by the ones under it), with the SKUs that sit in them
+  async function categories() {
+    const tree = await storeList('categories', 'categories'), products = await storeList('products', 'products'), list = [], byId = new Map();
+    const walk = (nodes, parent) => [...(nodes || [])].sort((a, b) => (a.sibling_order || 0) - (b.sibling_order || 0)).forEach((c) => {
+      const entry = { name: c.name, Parent: parent, products: [] };
+      byId.set(String(c.category_id), entry); list.push(entry);
+      walk(c.sub_categories, c.name);
+    });
+    walk(tree, '');
+    for (const p of products) { const entry = byId.get(String(p.category_id)); if (entry) for (const v of p.variants || []) entry.products.push({ SKU: v.sku }); }
+    return list;
   }
 
   // step 1: keep the app's keys and give back the address where the admin approves
@@ -184,13 +210,12 @@ function createZoho(repo, { fetchFn = fetch, dc = 'in', gap = ADDRESS_GAP_MS, ca
       for (const i of items) store.upsertItem(i);
       store.keepItems(items.map((i) => i.item_id));
       out.items = items.length;
-      // categories come from the online store's public product list; without it the last ones are kept
+      // categories are read from Zoho Commerce each time; if it does not answer, the last ones are kept
       try {
-        const res = await fetchFn(catalogUrl);
-        const list = res.ok ? (await res.json()).categories : null;
-        if (!list || !list.length) throw new Error('no categories');
+        const list = await categories();
+        if (!list.some((c) => c.products.length)) throw new Error('no categories');
         store.saveCategories(list);
-      } catch (e) { out.categories_error = 'Categories could not be read from the store; the earlier ones are kept.'; }
+      } catch (e) { out.categories_error = 'Categories could not be read from Zoho Commerce; the earlier ones are kept.'; }
       try {
         at(20, 'Reading purchase bills');
         const bills = await all('/bills', 'bills', {}, 100);
