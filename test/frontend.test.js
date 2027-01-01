@@ -58,6 +58,16 @@ describe('local references resolve', () => {
 })
 
 describe('customer flow markup', () => {
+  test('every page that loads script.js loads tier.js before it', () => {
+    for (const page of htmlPages) {
+      const html = read(page)
+      const main = html.search(/src=["']\/?script\.js["']/)
+      if (main < 0) continue
+      const tier = html.search(/src=["']\/?tier\.js["']/)
+      assert.ok(tier > -1 && tier < main, `${page} loads script.js without tier.js first`)
+    }
+  })
+
   test('account.html has the OTP login container, dashboard tabs and profile section', () => {
     const html = read('account.html')
     for (const id of ['acctOtpLogin', 'acctDashboard', 'acctProfileWizard', 'acctOrdersList', 'acctInvoicesList', 'statConfirmed', 'statPending', 'statInvoices']) {
