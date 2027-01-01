@@ -82,13 +82,14 @@
   function draw() {
     var b = data.batteries, short = 0, orph = 0;
     b.forEach(function (x) { x.parts.forEach(function (p) { var s = partState(x, p); if (s === 'short') short++; }); orph += x.orphans.length + (x.collection ? 0 : 1); });
-    var head = '<div class="card phead"><div class="between"><div><h2>Battery Planner</h2><div class="muted">What you can build from stock, and what to order. Add or change things by telling Claude.</div></div><div><button class="btn sm" id="prefresh" type="button">&#8635; Refresh from Zoho</button></div></div><div id="pbox"></div>' +
-      '<div class="stats">' + stat('Battery types', num(b.length), '') + stat('Parts short', num(short), short ? 'bad' : 'good') + stat('Orphans', num(orph), orph ? 'warn' : 'good') + stat('Spare stock to trade', money(Math.round(data.trading.reduce(function (t, r) { return t + r.value; }, 0))), 'blue') + '</div></div>';
+    // one header bar; the figures appear once there is a battery to count
+    var head = '<div class="card phead"><div class="between"><h2>Battery Planner</h2><button class="btn sm" id="prefresh" type="button">&#8635; Refresh from Zoho</button></div><div id="pbox"></div>' +
+      (b.length ? '<div class="stats">' + stat('Battery types', num(b.length), '') + stat('Parts short', num(short), short ? 'bad' : 'good') + stat('Orphans', num(orph), orph ? 'warn' : 'good') + stat('Spare stock to trade', money(Math.round(data.trading.reduce(function (t, r) { return t + r.value; }, 0))), '') + '</div>' : '') + '</div>';
     var left = b.length ? b.map(lane).join('') + (b.length > 1 ? '<div><button class="btn ghost" type="button" data-open="all">One order list for all batteries</button></div>' : '')
-      : '<div class="card start"><h3>Add your first battery</h3><p>Connect Claude (Settings, Connect Claude), press <b>Refresh from Zoho</b> here, then say for example:</p><ol><li>"Create a battery 32700 48V 40Ah, collection 32700 packs, target 100, premium 60%."</li><li>"Add the cell to it: 112 per battery."</li><li>"Add PG7 gland, 2 per battery: plastic 60, brass 30, nickel 10."</li><li>"ARB charges ₹150 for that cell, minimum 100, 3 days."</li></ol><p class="muted">Claude looks up the SKUs in Zoho and asks you to confirm them.</p></div>';
+      : '<div class="card start"><div class="cap"></div><div class="blank"></div><h3>No batteries yet</h3><p class="muted">Add one through Claude, for example:</p><p class="say">Create a battery 32700 48V 40Ah, target 100 packs, 60% premium, with 112 cells per battery.</p></div>';
     var trade = '<aside class="trade"><h3>Available for trading</h3><p class="muted">Extra stock, not needed for your battery targets and at least one minimum sale quantity. Value at selling price.</p>' +
-      (data.trading.length ? data.trading.map(function (r) { return '<button type="button" class="sp" data-open="item" data-item="' + r.item_id + '"><span><b>' + esc(r.name) + '</b><small>' + esc(r.sku) + '</small></span><span class="sq"><b>' + num(r.qty) + ' ' + esc(r.unit) + '</b><small>' + money(Math.round(r.value)) + '</small></span></button>'; }).join('') : '<p class="muted">Nothing spare.</p>') + '</aside>';
-    h.view.innerHTML = head + '<div class="pgrid"><div class="left">' + left + '</div>' + trade + '</div><dialog id="pop"></dialog>';
+      (data.trading.length ? data.trading.map(function (r) { return '<button type="button" class="trow" data-open="item" data-item="' + r.item_id + '"><span><b>' + esc(r.name) + '</b><small>' + esc(r.sku) + '</small></span><span class="sq"><b>' + num(r.qty) + ' ' + esc(r.unit) + '</b><small>' + money(Math.round(r.value)) + '</small></span></button>'; }).join('') : '<p class="muted">Nothing spare.</p>') + '</aside>';
+    h.view.innerHTML = head + (b.length ? '<div class="pgrid"><div class="left">' + left + '</div>' + trade + '</div>' : left) + '<dialog id="pop"></dialog>';
     $('prefresh').addEventListener('click', function () { $('prefresh').disabled = true; h.api('POST', '/api/planner/refresh', {}).then(watch).catch(function (e) { $('prefresh').disabled = false; h.fail(e); }); });
     status(data.refresh);
   }
@@ -98,8 +99,10 @@
     btn.disabled = !!x.running;
     if (x.running) { box.innerHTML = '<div class="small"><b>' + x.percent + '%</b> ' + esc(x.step) + '</div><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + x.percent + '"><b style="width:' + x.percent + '%"></b></div>'; watch(x); return; }
     var l = x.last;
+    // only problems are written out; when it was last refreshed shows on hovering the button
+    btn.title = l ? 'Last refreshed ' + h.when(l.at) : '';
     box.innerHTML = !l ? '<div class="banner">Nothing has been read from Zoho yet. Press Refresh from Zoho.</div>'
-      : (l.error ? '<div class="banner">Last refresh stopped: ' + esc(l.error) + '</div>' : '<div class="muted small">Last refreshed ' + h.when(l.at) + ': ' + num(l.items) + ' items, ' + num(data.bill_lines) + ' purchase lines held.</div>') + (l.bills_error ? '<div class="banner">Purchase history is not available. ' + esc(l.bills_error) + '</div>' : '');
+      : (l.error ? '<div class="banner">Last refresh stopped: ' + esc(l.error) + '</div>' : '') + (l.bills_error ? '<div class="banner">Purchase history is not available. ' + esc(l.bills_error) + '</div>' : '');
   }
   function watch(x) {
     clearTimeout(timer);
