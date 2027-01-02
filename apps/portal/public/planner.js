@@ -12,7 +12,6 @@
   var zlink = function (i) { return '<a class="zl" href="https://books.zoho.in/app#/inventory/items/' + encodeURIComponent(i.zoho_item_id) + '" target="_blank" rel="noopener">🔗 ' + esc(i.sku || 'Zoho item') + '</a>'; };
   function table(heads, rows) { return '<div class="scroll"><table class="pt"><tr>' + heads.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr>' + rows.map(function (r) { return '<tr' + (r.cls ? ' class="' + r.cls + '"' : '') + (r.attr || '') + '>' + (r.cells || r).map(function (c) { return '<td>' + c + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>'; }
   var vs = function (v) { return v == null ? '' : v < 0 ? '<span class="down">▼ ' + num(-v) + '% below ARB</span>' : v > 0 ? '<span class="up">▲ ' + num(v) + '% above ARB</span>' : '<span class="muted">same as ARB</span>'; };
-  var change = function (now, was) { return now === was ? '<span class="muted">no change</span>' : now < was ? '<span class="down">▼ ' + ((was - now) / was * 100).toFixed(1) + '%</span>' : '<span class="up">▲ ' + ((now - was) / was * 100).toFixed(1) + '%</span>'; };
   
   // is this part enough for the target (or, with no target, for at least one pack)?
   function partState(b, p) {
@@ -32,9 +31,8 @@
     var low = Math.min.apply(null, i.buyers.filter(function (b) { return b.price > 0; }).map(function (b) { return b.price; }));
     return i.buyers.map(function (b, n) {
       if (b.price == null) return '<div class="pl find"><span>' + (n + 1) + '. ' + esc(b.name) + ' <span class="bm">Benchmark</span></span><span>Price to find out</span></div>';
-      var last = b.history[b.history.length - 1];
-      var note = last ? (b.previous != null ? 'was ' + money(b.previous) + ' ' + change(b.price, b.previous) : 'bought ' + day(last.date)) : 'quote only, never bought';
-      return '<div class="pl' + (b.benchmark ? ' isarb' : b.vs_benchmark < 0 ? ' cheap' : '') + '" data-open="buyer" data-item="' + i.id + '" data-who="' + esc(b.name) + '"><span>' + (n + 1) + '. ' + esc(b.name) + (b.benchmark ? ' <span class="bm">Benchmark</span>' : '') + (b.in_zoho ? '' : ' ' + orphan()) + '<small>' + note + '</small></span><b>' + money(b.price) + '</b><span class="d">' +
+      var note = [b.buy_moq ? 'MOQ ' + num(b.buy_moq) : '', b.days != null ? b.days + ' days' : ''].filter(Boolean).join(' · ');
+      return '<div class="pl' + (b.benchmark ? ' isarb' : b.vs_benchmark < 0 ? ' cheap' : '') + '"><span>' + (n + 1) + '. ' + esc(b.name) + (b.benchmark ? ' <span class="bm">Benchmark</span>' : '') + (note ? '<small>' + note + '</small>' : '') + '</span><b>' + money(b.price) + '</b><span class="d">' +
         (b.benchmark ? '' : b.vs_benchmark != null ? (b.vs_benchmark < 0 ? '<span class="down">▼ ' + num(-b.vs_benchmark) + '%</span>' : b.vs_benchmark > 0 ? '<span class="up">▲ ' + num(b.vs_benchmark) + '%</span>' : '=') : b.price === low ? 'lowest' : '') + '</span></div>';
     }).join('');
   }
@@ -246,7 +244,7 @@
     };
     return table(['Supplier', 'Unit', 'Rate', 'MOQ', 'Price / ' + esc(unitName(i.unit)), ref ? '% vs ' + esc(ref.name.split(' ')[0]) : '% vs cheapest'], i.buyers.map(function (b) {
       var per = b.per || 1, unit = b.unit || i.unit;
-      return { cls: b.benchmark ? 'arbrow' : '', cells: ['<b>' + esc(b.name) + '</b>' + (b.benchmark ? ' <span class="bm">Benchmark</span>' : ''), b.price > 0 ? esc(unit) + (per > 1 ? ' of ' + num(per) : '') : '–', b.price > 0 ? money(b.price * per) : 'to find out', b.buy_moq ? num(b.buy_moq) + ' ' + esc(i.unit) : '–', b.price > 0 ? money(b.price) : '–', diff(b)] };
+      return { cls: b.benchmark ? 'arbrow' : '', cells: ['<b>' + esc(b.name) + '</b>' + (b.benchmark ? ' <span class="bm">Benchmark</span>' : '') + (b.phone || b.days != null ? '<div class="muted small">' + [b.phone ? esc(b.phone) : '', b.days != null ? b.days + ' days to deliver' : ''].filter(Boolean).join(' · ') + '</div>' : ''), b.price > 0 ? esc(unit) + (per > 1 ? ' of ' + num(per) : '') : '–', b.price > 0 ? money(b.price * per) : 'to find out', b.buy_moq ? num(b.buy_moq) + ' ' + esc(i.unit) : '–', b.price > 0 ? money(b.price) : '–', diff(b)] };
     }));
   }
   var unitName = function (u) { return /^(pcs|nos|pc|no)$/i.test(u) ? 'piece' : u; };
@@ -254,6 +252,7 @@
     show('How these numbers are worked out', table(['Number', 'Formula'], [
       ['Per battery', 'Quantity of the part in one battery pack'],
       ['MOQ', 'The smallest minimum order quantity among the items linked to this part. Items with none in Zoho are left out.'],
+      ['Supplier prices', 'Only what you have told Claude. Nothing about suppliers is read from Zoho.'],
       ['Cost / Buying', 'Purchase price in Zoho. Where Zoho has none, the price on the last bill.'],
       ['Selling', 'Selling price in Zoho. A range where the options differ.'],
       ['Needed', 'Per battery × target packs'],
@@ -262,13 +261,6 @@
       ['Price / piece', 'Supplier rate ÷ pieces in the supplier\u2019s unit'],
       ['% vs benchmark', '(supplier price per piece − benchmark price per piece) ÷ benchmark price per piece × 100'],
     ].map(function (r) { return ['<b>' + r[0] + '</b>', r[1]]; })));
-  }
-  function buyerPop(i, who) {
-    var b = i.buyers.filter(function (x) { return x.name === who; })[0]; if (!b) return;
-    var rows = b.history.map(function (x, n) { return [day(x.date), esc(x.bill || ''), num(x.qty) + ' ' + esc(i.unit), money(x.price), n ? change(x.price, b.history[n - 1].price) : '–']; }).reverse();
-    show(b.name + ' · ' + (i.sku || i.name), '<p>' + zlink(i) + ' ' + (b.in_zoho ? '<span class="pill ok">Supplier in Zoho</span>' : orphan('supplier not in Zoho')) + ' ' + vs(b.vs_benchmark) + '</p><p class="muted">' + [b.phone, b.buy_moq ? 'buying MOQ ' + num(b.buy_moq) : '', b.days != null ? b.days + ' days to deliver' : '', b.quoted != null ? 'quoted ' + money(b.quoted) : ''].filter(Boolean).map(esc).join(' · ') + '</p>' +
-      (b.history.length ? '<p><b>Last price ' + money(b.price) + '</b> per ' + esc(i.unit) + ' · bought ' + num(b.history.reduce(function (t, x) { return t + x.qty; }, 0)) + ' in all, worth ' + money(b.history.reduce(function (t, x) { return t + x.qty * x.price; }, 0)) + '</p>' + table(['Bought on', 'Bill', 'Quantity', 'Price per unit', 'Change'], rows)
-        : '<p class="muted">No bill for this item from them in Zoho. The price shown is their quote.</p>'));
   }
   function packPop(b, premium) {
     var n = premium ? b.premium : b.standard, missing = premium ? b.premium_missing : b.standard_missing;
@@ -315,7 +307,6 @@
     var b = data.batteries.filter(function (x) { return String(x.id) === o.dataset.b; })[0], i = data.items[o.dataset.item];
     var k = o.dataset.open;
     if (k === 'item' && i) itemPop(i);
-    else if (k === 'buyer' && i) buyerPop(i, o.dataset.who);
     else if ((k === 'premium' || k === 'standard') && b) packPop(b, k === 'premium');
     else if (k === 'order' && b) orderPop(b, b.target || Math.max(1, b.premium || 0), b.premium_percent);
     else if (k === 'all') orderPop(null);

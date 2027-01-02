@@ -285,7 +285,7 @@ describe('crm', () => {
       assert.equal(b.parts[1].options[2].general, 'ORPHAN'); assert.equal(b.collection, 'ORPHAN');
 
       const h = await c.tool('item_history', { sku: 'CEL-1' });
-      assert.deepEqual(h.purchasers.map((p) => [p.name, p.price, p.previous, p.vs_benchmark]), [['ARB', 150, 153, null], ['Sample Energy', 145, null, -3.33]]);
+      assert.deepEqual(h.purchasers.map((p) => [p.name, p.price]), [['ARB', null]], 'a bill never names or prices a supplier');
 
       const plan = await c.tool('order_plan', { battery: 'P40', packs: 100, premium_percent: 60 });
       const cell = plan.order.find((x) => x.sku === 'CEL-1');
@@ -299,7 +299,7 @@ describe('crm', () => {
       const page = await s.admin.get('/api/planner');
       assert.equal((await client(s.base).get('/api/export/planner.csv')).status, 401);
       const csv = (await s.admin.get('/api/export/planner.csv')).data;
-      assert.match(csv, /Battery,Status,Zoho collection/); assert.match(csv, /ORPHAN/); assert.match(csv, /Sample Energy,145,-3.33/);
+      assert.match(csv, /Battery,Status,Zoho collection/); assert.match(csv, /ORPHAN/); assert.doesNotMatch(csv, /Sample Energy/);
       await c.tool('add_customer', { mobile: '9811122233', name: '=HYPERLINK("x")', city: 'Pune, East' });
       const customers = (await s.admin.get('/api/export/customers.csv')).data;
       assert.ok(customers.includes('9811122233,"\'=HYPERLINK(""x"")"'), 'a formula is not run by the spreadsheet');

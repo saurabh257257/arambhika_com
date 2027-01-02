@@ -62,23 +62,22 @@ function createPlanner(repo) {
   }
   // "ARB" means the benchmark, however Zoho spells the company's full name
   const namedPurchaser = (name) => (/^arb$/i.test(name) && get('SELECT * FROM pl_purchasers WHERE benchmark = 1')) || get('SELECT * FROM pl_purchasers WHERE name = ?', name);
-  function purchaserFor(name, vendorId) {
-    const found = (vendorId && get('SELECT * FROM pl_purchasers WHERE zoho_vendor_id = ?', vendorId)) || namedPurchaser(name);
-    if (found) { if (vendorId && !found.zoho_vendor_id) run('UPDATE pl_purchasers SET zoho_vendor_id = ? WHERE id = ?', vendorId, found.id); return found.id; }
-    return Number(run('INSERT INTO pl_purchasers (name, zoho_vendor_id, benchmark) VALUES (?, ?, ?)', name, vendorId || null, /^arb$/i.test(name) ? 1 : 0).lastInsertRowid);
+  function purchaserFor(name) {
+    const found = namedPurchaser(name);
+    return found ? found.id : Number(run('INSERT INTO pl_purchasers (name, benchmark) VALUES (?, ?)', name, /^arb$/i.test(name) ? 1 : 0).lastInsertRowid);
   }
-  // one bill, read in full: its lines replace whatever was held for it
+  // one bill, read in full: its lines replace whatever was held for it. Only prices are kept (the cost where Zoho has none);
+  // bills never name or price a supplier.
   function saveBill(b) {
     return tx(() => {
       run('DELETE FROM pl_purchases WHERE bill_id = ?', String(b.bill_id));
       if (/^(void|draft)$/i.test(b.status || '')) return 0;
-      let pid = null, n = 0;
+      let n = 0;
       for (const l of b.line_items || []) {
         const item = l.item_id && get('SELECT id FROM pl_items WHERE zoho_item_id = ?', String(l.item_id));
         if (!item || !(Number(l.quantity) > 0)) continue;
-        if (!pid) pid = purchaserFor(clean(b.vendor_name, 100) || 'Unnamed vendor', String(b.vendor_id || ''));
         run('INSERT OR REPLACE INTO pl_purchases (line_id, bill_id, bill_number, purchaser_id, item_id, date, qty, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-          String(l.line_item_id), String(b.bill_id), clean(b.bill_number, 60), pid, item.id, b.date || '', Number(l.quantity), Number(l.rate) || 0);
+          String(l.line_item_id), String(b.bill_id), clean(b.bill_number, 60), 0, item.id, b.date || '', Number(l.quantity), Number(l.rate) || 0);
         n++;
       }
       return n;
@@ -243,11 +242,10 @@ function createPlanner(repo) {
     const name = clean(a.name, 100); if (!name) return { error: 'The purchaser needs a name' };
     // when the benchmark is being moved, the exact name comes first
     const old = (a.benchmark && get('SELECT * FROM pl_purchasers WHERE name = ?', name)) || namedPurchaser(name);
-    const id = old ? old.id : purchaserFor(name, clean(a.zoho_vendor_id, 40));
+    const id = old ? old.id : purchaserFor(name);
     if (a.phone) run('UPDATE pl_purchasers SET phone = ? WHERE id = ?', clean(a.phone, 30), id);
-    if (a.zoho_vendor_id) run('UPDATE pl_purchasers SET zoho_vendor_id = ? WHERE id = ?', clean(a.zoho_vendor_id, 40), id);
     if (a.benchmark != null) tx(() => { if (a.benchmark) run('UPDATE pl_purchasers SET benchmark = 0'); run('UPDATE pl_purchasers SET benchmark = ? WHERE id = ?', a.benchmark ? 1 : 0, id); });
-    return { saved: true, purchaser: get('SELECT name, phone, zoho_vendor_id, benchmark FROM pl_purchasers WHERE id = ?', id) };
+    return { saved: true, purchaser: get('SELECT name, phone, benchmark FROM pl_purchasers WHERE id = ?', id) };
   }
 
   function saveQuote(a, by) {
@@ -293,22 +291,17 @@ function createPlanner(repo) {
   }
 
   // ---------- reading and calculating ----------
-  // purchasers of one item, the benchmark first and then cheapest first. The price is the last bill's, else the quoted one.
+  // suppliers of one item, the benchmark first and then cheapest first. Only what was told to the CRM: nothing here comes from Zoho.
   function buyers(itemId) {
     const people = new Map(all('SELECT * FROM pl_purchasers').map((p) => [p.id, p]));
-    const quotes = new Map(all('SELECT * FROM pl_quotes WHERE item_id = ?', itemId).map((q) => [q.purchaser_id, q]));
-    const bought = new Map();
-    for (const h of all('SELECT * FROM pl_purchases WHERE item_id = ? ORDER BY date, bill_number', itemId)) { if (!bought.has(h.purchaser_id)) bought.set(h.purchaser_id, []); bought.get(h.purchaser_id).push({ date: h.date, qty: h.qty, price: h.price, bill: h.bill_number }); }
-    const list = [...new Set([...quotes.keys(), ...bought.keys()])].map((pid) => {
-      const p = people.get(pid), q = quotes.get(pid), h = bought.get(pid) || [], last = h[h.length - 1], prev = h[h.length - 2];
-      return { name: p.name, phone: p.phone, in_zoho: !!p.zoho_vendor_id, benchmark: !!p.benchmark, price: last ? last.price : q.price, previous: prev ? prev.price : null, quoted: q ? q.price : null,
-        buy_moq: q ? q.buy_moq : 0, days: q ? q.lead_days : null, history: h,
-        unit: !last && q ? q.unit : '', per: !last && q ? q.pieces : 1 };
+    const list = all('SELECT * FROM pl_quotes WHERE item_id = ?', itemId).map((q) => {
+      const p = people.get(q.purchaser_id);
+      return { name: p.name, phone: p.phone, benchmark: !!p.benchmark, price: q.price, buy_moq: q.buy_moq, days: q.lead_days, unit: q.unit, per: q.pieces };
     }).sort((a, b) => a.price - b.price);
     const mark = [...people.values()].find((p) => p.benchmark), ref = list.find((b) => b.benchmark);
     for (const b of list) b.vs_benchmark = ref && b !== ref && ref.price ? round2((b.price - ref.price) / ref.price * 100) : null;
     const out = ref ? [ref, ...list.filter((b) => b !== ref)] : list;
-    return mark && !ref ? [{ name: mark.name, benchmark: true, price: null, history: [] }, ...out] : out;
+    return mark && !ref ? [{ name: mark.name, benchmark: true, price: null }, ...out] : out;
   }
 
   function load() {
@@ -431,14 +424,13 @@ function createPlanner(repo) {
   // one row per battery, part, option, grade and purchaser, for the CSV download
   function exportRows() {
     const { batteries, items } = load();
-    const rows = [['Battery', 'Status', 'Zoho collection', 'Target packs', 'Premium %', 'Part', 'Qty per battery', 'Unit', 'Material', 'Share %', 'Grade', 'SKU', 'Zoho item', 'Stock', 'Sale MOQ', 'Purchaser', 'Price', 'Against ARB %', 'Buying MOQ', 'Delivery days', 'Last bought', 'Category', 'Tracked', 'Cost price', 'Selling price']];
+    const rows = [['Battery', 'Status', 'Zoho collection', 'Target packs', 'Premium %', 'Part', 'Qty per battery', 'Unit', 'Material', 'Share %', 'Grade', 'SKU', 'Zoho item', 'Stock', 'Sale MOQ', 'Supplier', 'Price', 'Against ARB %', 'Buying MOQ', 'Delivery days', 'Category', 'Tracked', 'Cost price', 'Selling price']];
     for (const b of batteries) for (const p of b.parts) for (const o of p.options) for (const grade of ['premium', 'general']) {
       if (grade === 'premium' && !o.premium) continue;
       const i = items.get(o[grade]);
       const head = [b.name, b.active ? 'Active' : 'Inactive', b.collection, b.target, b.premium_percent, p.name, p.qty, p.unit, o.material, o.share, grade, i ? i.sku : '', i ? i.name : 'ORPHAN', i ? i.stock : '', i && i.sale_moq != null ? i.sale_moq : ''];
       for (const s of i && i.buyers.length ? i.buyers : [null]) {
-        const last = s && s.history[s.history.length - 1];
-        rows.push([...head, ...(s ? [s.name, s.price ?? 'to find out', s.vs_benchmark ?? '', s.buy_moq ?? '', s.days ?? '', last ? last.date : ''] : ['', '', '', '', '', '']), i && i.category ? i.category.name : '', p.tracked ? 'Yes' : 'No', i && i.cost ? i.cost : '', i ? i.rate : '']);
+        rows.push([...head, ...(s ? [s.name, s.price ?? 'to find out', s.vs_benchmark ?? '', s.buy_moq ?? '', s.days ?? ''] : ['', '', '', '', '']), i && i.category ? i.category.name : '', p.tracked ? 'Yes' : 'No', i && i.cost ? i.cost : '', i ? i.rate : '']);
       }
     }
     return rows;

@@ -26,10 +26,10 @@ The `admin` sign-in (password from the server settings) works on the website and
 
 ## Battery Planner
 
-A second tab. On the page you can switch a battery active or inactive, move it up or down, and filter by status; otherwise it only shows things; batteries, parts, purchaser quotes and item notes are added through Claude with
+A second tab. On the page you can switch a battery active or inactive, move it up or down, and filter by status; otherwise it only shows things; batteries, parts, supplier quotes and item notes are added through Claude with
 `save_battery`, `save_part`, `link_sku`, `save_purchaser`, `save_quote`, `save_item_details`; read with `get_battery`, `item_history`,
 `order_plan`, `trading_stock`; and `remove_planner_entry` removes a battery, part or quote. **Refresh from Zoho** (or `planner_refresh`)
-reads items, stock and purchase bills. Bills need the `ZohoBooks.bills.READ` scope: Settings, Zoho Books, **Approve again**.
+reads items, stock and purchase bills. Bills only supply a cost price where Zoho has none; suppliers are never read from Zoho. Bills need the `ZohoBooks.bills.READ` scope: Settings, Zoho Books, **Approve again**.
 
 - A **sale MOQ** comes from a Zoho item custom field called `Sale MOQ` (`cf_sale_moq`) if there is one, else from `save_item_details`.
 - Premium and general are separate slots on a part. A part with material options gets a 10% buffer in the order plan.
