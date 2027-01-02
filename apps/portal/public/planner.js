@@ -28,7 +28,7 @@
   }
 
   function buyerLines(i) {
-    if (!i.buyers.length) return '<div class="pl find"><span>No purchaser yet</span></div>';
+    if (!i.buyers.length) return '<div class="pl find"><span>No supplier yet</span></div>';
     var low = Math.min.apply(null, i.buyers.filter(function (b) { return b.price > 0; }).map(function (b) { return b.price; }));
     return i.buyers.map(function (b, n) {
       if (b.price == null) return '<div class="pl find"><span>' + (n + 1) + '. ' + esc(b.name) + ' <span class="bm">Benchmark</span></span><span>Price to find out</span></div>';
@@ -42,13 +42,15 @@
   function grade(i, title, premium) {
     if (!i && premium) return '';
     return '<div class="grade' + (premium ? ' prem' : '') + '">' + (title ? '<span class="gt">' + title + '</span>' : '') +
-      (i ? '<div>' + zlink(i) + ' <span class="muted">stock ' + num(i.stock) + ' ' + esc(i.unit) + '</span></div><div class="muted small">MOQ ' + (i.sale_moq ? num(i.sale_moq) : '–') + ' · cost ' + (i.cost ? money(i.cost) + (i.cost_from_bill ? ' (last bill)' : '') : '–') + ' · selling ' + (i.rate ? money(i.rate) : '–') + '</div><div class="iname">' + esc(i.name) + '</div><button type="button" class="det" data-open="item" data-item="' + i.id + '">ⓘ Item details</button>' + buyerLines(i)
+      (i ? '<div class="iname">' + esc(i.name) + '</div><div>' + zlink(i) + '</div><div class="ifacts">' + [['MOQ', i.sale_moq ? num(i.sale_moq) + ' ' + esc(i.unit) : '–'], ['Stock', num(i.stock) + ' ' + esc(i.unit)], ['Buying', i.cost ? money(i.cost) : '–'], ['Selling', i.rate ? money(i.rate) : '–']].map(function (x) { return '<span><small>' + x[0] + '</small><b>' + x[1] + '</b></span>'; }).join('') + '</div><button type="button" class="det" data-open="item" data-item="' + i.id + '">ⓘ Item details</button><div class="suph">Suppliers' + (i.buyers.length ? ' (' + i.buyers.length + ')' : '') + '</div>' + buyerLines(i)
         : '<div>' + orphan('no Zoho item linked') + '</div><span class="muted small">Stock unknown, not counted</span>') + '</div>';
   }
 
   function partRow(b, p) {
     var key = b.id + '/' + p.name, state = partState(b, p);
-    var moq = Math.max.apply(null, [0].concat.apply([0], p.options.map(function (o) { return [o.general, o.premium].map(function (id) { return (item(id) && item(id).sale_moq) || 0; }); })));
+    var moqs = [];
+    p.options.forEach(function (o) { [o.general, o.premium].forEach(function (id) { if (item(id) && item(id).sale_moq > 0) moqs.push(item(id).sale_moq); }); });
+    var moq = moqs.length ? Math.min.apply(null, moqs) : 0;
     // cost and selling price per unit of the item used (general first); a range where materials differ
     var used = p.options.map(function (o) { return item(o.general) || item(o.premium); }).filter(Boolean);
     var price = function (key) {
@@ -129,7 +131,7 @@
     return '<section class="lane' + (b.active ? '' : ' inactive') + '"><div class="lg"><div class="cellwrap"><div class="cap"></div><button type="button" class="cell" data-open="premium" data-b="' + b.id + '"><span class="fill" style="height:' + level + '%"></span><span class="cin"><b>' + esc(b.name) + '</b>' + (b.premium == null ? '<span>not available</span>' : '<span class="big">' + num(b.premium) + '</span><span>packs</span>') + '</span></button>' +
       '<div class="btools"><button type="button" class="ib" data-open="rename" data-b="' + b.id + '" aria-label="Rename ' + esc(b.name) + '" title="Rename">✎</button><button type="button" class="ib' + (b.info ? ' has' : '') + '" data-open="info" data-b="' + b.id + '" aria-label="Info about ' + esc(b.name) + '" title="Info">ⓘ</button></div>' + linkSelect(b) + '<div class="under">Target ' + num(b.target) + ' · premium ' + num(b.premium_percent) + '%</div>' + bar + '</div>' +
       '<div class="plist">' + 
-      (b.parts.length ? '<div class="ph"><span>' + (cat ? b.parts.filter(function (p) { return categoryOf(p).name === cat; }).length + ' of ' : '') + b.parts.length + ' parts</span><span>Per battery</span><span>MOQ</span><span>Cost</span><span>Selling</span><span></span><span>Track</span></div>' + grouped(b) : '<div class="empty">No parts yet. Tell Claude: <i>"Add 112 cells per battery to ' + esc(b.name) + '"</i>.</div>') + '</div>' +
+      (b.parts.length ? '<div class="ph"><span>' + (cat ? b.parts.filter(function (p) { return categoryOf(p).name === cat; }).length + ' of ' : '') + b.parts.length + ' parts</span><span>Per battery</span><span>MOQ <button type="button" class="fx" data-open="formula" aria-label="How these numbers are worked out" title="How these numbers are worked out">ⓘ</button></span><span>Cost</span><span>Selling</span><span></span><span>Track</span></div>' + grouped(b) : '<div class="empty">No parts yet. Tell Claude: <i>"Add 112 cells per battery to ' + esc(b.name) + '"</i>.</div>') + '</div>' +
       '<div class="result"><button type="button" class="rbtn premium" data-open="premium" data-b="' + b.id + '">★ Premium first<b>' + count(b.premium) + '</b><span>' + countNote(b.premium, b.premium_missing) + '</span></button>' +
       '<button type="button" class="rbtn" data-open="standard" data-b="' + b.id + '">Standard<b>' + count(b.standard) + '</b><span>' + countNote(b.standard, b.standard_missing) + '</span></button>' +
       '<button type="button" class="rbtn order" data-open="order" data-b="' + b.id + '">What to order<span>' + (b.target ? 'for ' + num(b.target) + ' packs · ' + (short ? short + ' part' + (short > 1 ? 's' : '') + ' short' : 'in stock') : 'choose a pack count') + '</span></button></div></div></section>';
@@ -201,15 +203,15 @@
   }
   function orderHtml(r) {
     var choice = function (x, c) {
-      if (!c) return '<span class="muted">No second purchaser</span>';
+      if (!c) return '<span class="muted">No second supplier</span>';
       return '<b>' + esc(c.purchaser) + '</b> · ' + money(c.price) + ' ' + vs(c.vs_benchmark) + '<div>Order ' + num(c.qty) + ' ' + esc(x.unit) + ' = <b>' + money(c.cost) + '</b></div><div class="muted">' + [c.phone, c.days != null ? c.days + ' days' : '', c.buy_moq ? 'min ' + num(c.buy_moq) : ''].filter(Boolean).map(esc).join(' · ') + '</div>';
     };
     var who = {};
     r.order.forEach(function (x) { if (x.first) (who[x.first.purchaser] = who[x.first.purchaser] || []).push(x); });
     return (r.order.length ? '<h4>What to order</h4>' + table(['Item', '1st choice: cheapest', '2nd choice: next cheapest'], r.order.map(function (x) {
       return ['<b>' + esc(x.name) + '</b><div class="muted">' + esc(x.sku) + ' · need ' + num(x.need) + ', have ' + num(x.stock) + '</div><div class="no">Short ' + num(x.short) + ' ' + esc(x.unit) + '</div>',
-        x.first ? choice(x, x.first) + (x.second_cheaper_by ? '<div class="up">2nd costs ' + money(x.second_cheaper_by) + ' less for this quantity</div>' : '') : '<span class="no">No purchaser with a price yet</span>', x.first ? choice(x, x.second) : ''];
-    })) + '<p><b>Total with 1st choices: ' + money(r.total) + '</b></p>' + (Object.keys(who).length ? '<h4>Who to call</h4>' + table(['Purchaser', 'Items to order', 'Amount'], Object.keys(who).map(function (name) {
+        x.first ? choice(x, x.first) + (x.second_cheaper_by ? '<div class="up">2nd costs ' + money(x.second_cheaper_by) + ' less for this quantity</div>' : '') : '<span class="no">No supplier with a price yet</span>', x.first ? choice(x, x.second) : ''];
+    })) + '<p><b>Total with 1st choices: ' + money(r.total) + '</b></p>' + (Object.keys(who).length ? '<h4>Who to call</h4>' + table(['Supplier', 'Items to order', 'Amount'], Object.keys(who).map(function (name) {
       var list = who[name];
       return ['<b>' + esc(name) + '</b><div class="muted">' + esc(list[0].first.phone) + '</div>', list.map(function (x) { return '<div>' + esc(x.name) + ': ' + num(x.first.qty) + ' ' + esc(x.unit) + '</div>'; }).join(''), money(list.reduce(function (t, x) { return t + x.first.cost; }, 0))];
     })) : '') : '<p class="ok">Stock covers this. Nothing to order.</p>') +
@@ -227,13 +229,44 @@
   function itemPop(i) {
     var use = [];
     data.batteries.forEach(function (b) { b.parts.forEach(function (p) { p.options.forEach(function (o) { if (o.general === i.id || o.premium === i.id) use.push([esc(b.name), esc(p.name + (o.material ? ' · ' + o.material : '')), num(p.qty) + ' ' + esc(p.unit), num(o.share) + '%']); }); }); });
-    show(i.name, '<div class="cols2"><div><h4>From Zoho</h4>' + table(['Detail', 'Value'], [['SKU', esc(i.sku || '–')], ['HSN code', esc(i.hsn || '–')], ['GST', i.gst == null ? '–' : num(i.gst) + '%'], ['Unit', esc(i.unit)], ['Cost price', i.cost ? money(i.cost) + (i.cost_from_bill ? ' (last bill)' : '') : '–'], ['Selling price', money(i.rate)], ['Stock on hand', num(i.stock) + ' ' + esc(i.unit)], ['Sale MOQ', i.sale_moq ? num(i.sale_moq) + ' ' + esc(i.unit) : '–']]) + '<p>' + zlink(i) + '</p></div>' +
-      '<div><h4>Added by you</h4>' + (i.details.length ? table(['Detail', 'Value'], i.details.map(function (d) { return [esc(d.name), esc(d.value)]; })) : '<p class="muted">No details added yet.</p>') + '<p class="muted">Add or change these by telling Claude.</p></div></div><h4>Used in</h4>' + table(['Battery', 'Part', 'Per battery', 'Share'], use));
+    show(i.name, '<h4>From Zoho</h4>' + table(['Detail', 'Value'], [['SKU', esc(i.sku || '–')], ['HSN code', esc(i.hsn || '–')], ['GST', i.gst == null ? '–' : num(i.gst) + '%'], ['Unit', esc(i.unit)], ['Buying price', i.cost ? money(i.cost) + (i.cost_from_bill ? ' (last bill)' : '') : '–'], ['Selling price', money(i.rate)], ['Stock on hand', num(i.stock) + ' ' + esc(i.unit)], ['MOQ', i.sale_moq ? num(i.sale_moq) + ' ' + esc(i.unit) : '–']]) + '<p>' + zlink(i) + '</p>' +
+      '<h4>Suppliers</h4>' + supplierTable(i) + '<h4>Used in</h4>' + table(['Battery', 'Part', 'Per battery', 'Share'], use));
+  }
+  // every supplier of an item, compared on the price of one piece with the benchmark, or with the cheapest while it has no price
+  function supplierTable(i) {
+    if (!i.buyers.length) return '<p class="muted">No supplier yet. Tell Claude who sells it and at what price.</p>';
+    var priced = i.buyers.filter(function (b) { return b.price > 0; });
+    var ref = i.buyers.filter(function (b) { return b.benchmark && b.price > 0; })[0];
+    var base = ref ? ref.price : Math.min.apply(null, priced.map(function (b) { return b.price; }));
+    var diff = function (b) {
+      if (!(b.price > 0)) return '–';
+      var v = (b.price - base) / base * 100;
+      if (Math.abs(v) < 0.005) return ref ? (b.benchmark ? 'Benchmark' : 'same') : 'Cheapest';
+      return v < 0 ? '<span class="down">▼ ' + num(-v) + '%</span>' : '<span class="up">▲ ' + num(v) + '%</span>';
+    };
+    return table(['Supplier', 'Unit', 'Rate', 'MOQ', 'Price / ' + esc(unitName(i.unit)), ref ? '% vs ' + esc(ref.name.split(' ')[0]) : '% vs cheapest'], i.buyers.map(function (b) {
+      var per = b.per || 1, unit = b.unit || i.unit;
+      return { cls: b.benchmark ? 'arbrow' : '', cells: ['<b>' + esc(b.name) + '</b>' + (b.benchmark ? ' <span class="bm">Benchmark</span>' : ''), b.price > 0 ? esc(unit) + (per > 1 ? ' of ' + num(per) : '') : '–', b.price > 0 ? money(b.price * per) : 'to find out', b.buy_moq ? num(b.buy_moq) + ' ' + esc(i.unit) : '–', b.price > 0 ? money(b.price) : '–', diff(b)] };
+    }));
+  }
+  var unitName = function (u) { return /^(pcs|nos|pc|no)$/i.test(u) ? 'piece' : u; };
+  function formulaPop() {
+    show('How these numbers are worked out', table(['Number', 'Formula'], [
+      ['Per battery', 'Quantity of the part in one battery pack'],
+      ['MOQ', 'The smallest minimum order quantity among the items linked to this part. Items with none in Zoho are left out.'],
+      ['Cost / Buying', 'Purchase price in Zoho. Where Zoho has none, the price on the last bill.'],
+      ['Selling', 'Selling price in Zoho. A range where the options differ.'],
+      ['Needed', 'Per battery × target packs'],
+      ['OK / Short', 'Short when, for any option, stock (general + premium) is less than per battery × target packs × that option\u2019s share'],
+      ['Battery packs', 'For each tracked item: stock ÷ (per battery × share), rounded down. The smallest of these is the pack count.'],
+      ['Price / piece', 'Supplier rate ÷ pieces in the supplier\u2019s unit'],
+      ['% vs benchmark', '(supplier price per piece − benchmark price per piece) ÷ benchmark price per piece × 100'],
+    ].map(function (r) { return ['<b>' + r[0] + '</b>', r[1]]; })));
   }
   function buyerPop(i, who) {
     var b = i.buyers.filter(function (x) { return x.name === who; })[0]; if (!b) return;
     var rows = b.history.map(function (x, n) { return [day(x.date), esc(x.bill || ''), num(x.qty) + ' ' + esc(i.unit), money(x.price), n ? change(x.price, b.history[n - 1].price) : '–']; }).reverse();
-    show(b.name + ' · ' + (i.sku || i.name), '<p>' + zlink(i) + ' ' + (b.in_zoho ? '<span class="pill ok">Purchaser in Zoho</span>' : orphan('purchaser not in Zoho')) + ' ' + vs(b.vs_benchmark) + '</p><p class="muted">' + [b.phone, b.buy_moq ? 'buying MOQ ' + num(b.buy_moq) : '', b.days != null ? b.days + ' days to deliver' : '', b.quoted != null ? 'quoted ' + money(b.quoted) : ''].filter(Boolean).map(esc).join(' · ') + '</p>' +
+    show(b.name + ' · ' + (i.sku || i.name), '<p>' + zlink(i) + ' ' + (b.in_zoho ? '<span class="pill ok">Supplier in Zoho</span>' : orphan('supplier not in Zoho')) + ' ' + vs(b.vs_benchmark) + '</p><p class="muted">' + [b.phone, b.buy_moq ? 'buying MOQ ' + num(b.buy_moq) : '', b.days != null ? b.days + ' days to deliver' : '', b.quoted != null ? 'quoted ' + money(b.quoted) : ''].filter(Boolean).map(esc).join(' · ') + '</p>' +
       (b.history.length ? '<p><b>Last price ' + money(b.price) + '</b> per ' + esc(i.unit) + ' · bought ' + num(b.history.reduce(function (t, x) { return t + x.qty; }, 0)) + ' in all, worth ' + money(b.history.reduce(function (t, x) { return t + x.qty * x.price; }, 0)) + '</p>' + table(['Bought on', 'Bill', 'Quantity', 'Price per unit', 'Change'], rows)
         : '<p class="muted">No bill for this item from them in Zoho. The price shown is their quote.</p>'));
   }
@@ -278,6 +311,7 @@
       return h.api('POST', '/api/planner/battery/' + id, t.dataset.toggle ? { active: on } : { swap: Number(t.dataset.swap) }).then(load).then(function () { if (on !== null) h.toast(on ? 'Enabled' : 'Disabled'); }).catch(h.fail);
     }
     var o = e.target.closest('[data-open]'); if (!o) return;
+    if (o.dataset.open === 'formula') return formulaPop();
     var b = data.batteries.filter(function (x) { return String(x.id) === o.dataset.b; })[0], i = data.items[o.dataset.item];
     var k = o.dataset.open;
     if (k === 'item' && i) itemPop(i);

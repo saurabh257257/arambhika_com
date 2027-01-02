@@ -241,6 +241,12 @@ describe('crm', () => {
       assert.deepEqual(gland.orphans, ['Nickel']);
       assert.equal((await c.tool('save_quote', { purchaser: 'ARB', sku: 'PG7-BRS', price: 32, buy_moq: 50 })).saved, true);
 
+      const boxed = await c.tool('save_quote', { purchaser: 'Box Seller', sku: 'PG7-BRS', price: 3000, unit: 'box', pieces_per_unit: 100 });
+      assert.equal(boxed.price_per_piece, 30);
+      const sup = (await c.tool('item_history', { sku: 'PG7-BRS' })).purchasers.find((x) => x.name === 'Box Seller');
+      assert.deepEqual([sup.unit, sup.per, sup.price], ['box', 100, 30]);
+      await c.tool('remove_planner_entry', { what: 'quote', purchaser: 'Box Seller', sku: 'PG7-BRS' });
+
       await c.tool('save_purchaser', { name: 'Sample Energy', benchmark: true });
       assert.equal((await c.tool('save_quote', { purchaser: 'arb', sku: 'PG7-PLA', price: 7 })).purchaser, 'Sample Energy', '"ARB" is whoever is marked as the benchmark');
       await c.tool('remove_planner_entry', { what: 'quote', purchaser: 'arb', sku: 'PG7-PLA' });

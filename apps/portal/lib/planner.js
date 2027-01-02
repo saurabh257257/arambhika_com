@@ -37,6 +37,7 @@ function createPlanner(repo) {
   if (!db.prepare('PRAGMA table_info(pl_parts)').all().some((c) => c.name === 'tracked')) db.exec('ALTER TABLE pl_parts ADD COLUMN tracked INTEGER NOT NULL DEFAULT 1');
   db.exec('CREATE TABLE IF NOT EXISTS pl_categories (sku TEXT PRIMARY KEY COLLATE NOCASE, name TEXT NOT NULL, parent TEXT NOT NULL DEFAULT \'\', rank INTEGER NOT NULL)');
   const itemCols = db.prepare('PRAGMA table_info(pl_items)').all().map((c) => c.name);
+  if (!db.prepare('PRAGMA table_info(pl_quotes)').all().some((c) => c.name === 'pieces')) db.exec("ALTER TABLE pl_quotes ADD COLUMN unit TEXT NOT NULL DEFAULT ''; ALTER TABLE pl_quotes ADD COLUMN pieces REAL NOT NULL DEFAULT 1");
   if (!itemCols.includes('min_order')) db.exec('ALTER TABLE pl_items ADD COLUMN min_order REAL');
   if (!itemCols.includes('cost')) db.exec('ALTER TABLE pl_items ADD COLUMN cost REAL');
   if (!batteryCols.includes('info')) db.exec('ALTER TABLE pl_batteries ADD COLUMN info TEXT NOT NULL DEFAULT \'\'');
@@ -251,13 +252,16 @@ function createPlanner(repo) {
 
   function saveQuote(a, by) {
     const item = bySku(a.sku); if (!item) return noSku(a.sku);
-    const price = num(a.price); if (!(price > 0)) return { error: 'The price per unit must be above zero' };
+    const rate = num(a.price); if (!(rate > 0)) return { error: 'The price must be above zero' };
     const p = savePurchaser({ name: a.purchaser, phone: a.phone }); if (p.error) return p;
     const id = namedPurchaser(clean(a.purchaser, 100)).id;
     const old = get('SELECT * FROM pl_quotes WHERE purchaser_id = ? AND item_id = ?', id, item.id);
     const moq = num(a.buy_moq) != null ? Math.max(0, num(a.buy_moq)) : old ? old.buy_moq : 0, days = num(a.delivery_days) != null ? Math.max(0, Math.round(num(a.delivery_days))) : old ? old.lead_days : null;
-    run('INSERT OR REPLACE INTO pl_quotes (purchaser_id, item_id, price, buy_moq, lead_days, quoted_on, by_name) VALUES (?, ?, ?, ?, ?, ?, ?)', id, item.id, price, moq, days, now().slice(0, 10), by);
-    return { saved: true, sku: item.sku, purchaser: p.purchaser.name, price, buy_moq: moq, delivery_days: days };
+    // the rate is for the supplier's unit; the price kept is for one piece, so suppliers compare like with like
+    const pieces = num(a.pieces_per_unit) > 0 ? num(a.pieces_per_unit) : old ? old.pieces : 1, unit = a.unit != null ? clean(a.unit, 20) : old ? old.unit : '';
+    const price = Math.round(rate / pieces * 10000) / 10000;
+    run('INSERT OR REPLACE INTO pl_quotes (purchaser_id, item_id, price, buy_moq, lead_days, quoted_on, by_name, unit, pieces) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, item.id, price, moq, days, now().slice(0, 10), by, unit, pieces);
+    return { saved: true, sku: item.sku, purchaser: p.purchaser.name, rate, unit: unit || item.unit, pieces_per_unit: pieces, price_per_piece: price, buy_moq: moq, delivery_days: days };
   }
 
   function saveItemDetails(a) {
@@ -298,7 +302,8 @@ function createPlanner(repo) {
     const list = [...new Set([...quotes.keys(), ...bought.keys()])].map((pid) => {
       const p = people.get(pid), q = quotes.get(pid), h = bought.get(pid) || [], last = h[h.length - 1], prev = h[h.length - 2];
       return { name: p.name, phone: p.phone, in_zoho: !!p.zoho_vendor_id, benchmark: !!p.benchmark, price: last ? last.price : q.price, previous: prev ? prev.price : null, quoted: q ? q.price : null,
-        buy_moq: q ? q.buy_moq : 0, days: q ? q.lead_days : null, history: h };
+        buy_moq: q ? q.buy_moq : 0, days: q ? q.lead_days : null, history: h,
+        unit: !last && q ? q.unit : '', per: !last && q ? q.pieces : 1 };
     }).sort((a, b) => a.price - b.price);
     const mark = [...people.values()].find((p) => p.benchmark), ref = list.find((b) => b.benchmark);
     for (const b of list) b.vs_benchmark = ref && b !== ref && ref.price ? round2((b.price - ref.price) / ref.price * 100) : null;
