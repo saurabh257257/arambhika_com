@@ -140,6 +140,7 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
   // the only changes made on the page itself: active or inactive, and the order of the list
   app.post('/api/planner/part/:id', (req, res) => { const r = planner.track(req.params.id, (req.body || {}).tracked); answer(res, r, r); });
   app.post('/api/planner/battery/:id', (req, res) => { const r = planner.arrange(req.params.id, req.body || {}); answer(res, r, r); });
+  app.post('/api/planner/battery/:id/details', (req, res) => { const r = planner.edit(req.params.id, req.body || {}); answer(res, r, r); });
   app.get('/api/planner/order', (req, res) => { const r = planner.orderPlan({ battery: String(req.query.battery || ''), packs: req.query.packs, premium_percent: req.query.premium }); answer(res, r, r); });
   app.get('/api/planner/refresh', (req, res) => res.json(zoho.plannerState()));
   app.post('/api/planner/refresh', (req, res) => {

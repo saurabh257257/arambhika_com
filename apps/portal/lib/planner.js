@@ -39,6 +39,8 @@ function createPlanner(repo) {
   const itemCols = db.prepare('PRAGMA table_info(pl_items)').all().map((c) => c.name);
   if (!itemCols.includes('min_order')) db.exec('ALTER TABLE pl_items ADD COLUMN min_order REAL');
   if (!itemCols.includes('cost')) db.exec('ALTER TABLE pl_items ADD COLUMN cost REAL');
+  if (!batteryCols.includes('info')) db.exec('ALTER TABLE pl_batteries ADD COLUMN info TEXT NOT NULL DEFAULT \'\'');
+  db.exec('CREATE TABLE IF NOT EXISTS pl_collections (id TEXT PRIMARY KEY, name TEXT NOT NULL, rank INTEGER NOT NULL)');
   const get = (sql, ...a) => plain(db.prepare(sql).get(...a));
   const all = (sql, ...a) => db.prepare(sql).all(...a).map(plain);
   const run = (sql, ...a) => db.prepare(sql).run(...a);
@@ -108,6 +110,39 @@ function createPlanner(repo) {
   // a premium item that the store does not list sits with its general twin (PXXX beside GXXX)
   const categoryOf = (sku) => (sku && (get('SELECT name, parent, rank FROM pl_categories WHERE sku = ?', sku) || (/^p/i.test(sku) && get('SELECT name, parent, rank FROM pl_categories WHERE sku = ?', 'G' + sku.slice(1))))) || null;
 
+  // Zoho Commerce collections, as read on the last refresh
+  const collections = () => all('SELECT id, name FROM pl_collections ORDER BY rank');
+  function saveCollections(list) {
+    tx(() => {
+      run('DELETE FROM pl_collections');
+      (list || []).forEach((c, rank) => { if (c.id && clean(c.name, 100)) run('INSERT OR REPLACE INTO pl_collections (id, name, rank) VALUES (?, ?, ?)', String(c.id), clean(c.name, 100), rank); });
+    });
+  }
+  // the collection meant by a name or id; nothing (or "orphan") unlinks; otherwise it must be one Zoho has
+  function collectionFor(value) {
+    const v = clean(value, 100), list = collections();
+    if (!v || /^orphan$/i.test(v)) return { id: '', name: '' };
+    const found = list.find((c) => c.id === v || c.name.toLowerCase() === v.toLowerCase());
+    if (found) return found;
+    return { error: list.length ? 'Zoho Commerce has no collection "' + v + '". Its collections are: ' + list.map((c) => c.name).join(', ') + '. Use planner_refresh if it was just created.' : 'No collections have been read from Zoho yet. Use planner_refresh first.' };
+  }
+  const infoText = (v) => String(v == null ? '' : v).trim().slice(0, 20000);
+
+  // from the page: rename a battery, link it to a collection, or save its info
+  function edit(id, { name, collection, info } = {}) {
+    const b = get('SELECT * FROM pl_batteries WHERE id = ?', Number(id));
+    if (!b) return { error: 'Battery not found', status: 404 };
+    const newName = name == null ? null : clean(name, 100);
+    if (newName === '') return { error: 'The battery needs a name' };
+    if (newName && get('SELECT id FROM pl_batteries WHERE name = ? AND id != ?', newName, b.id)) return { error: 'Another battery already has that name' };
+    const link = collection == null ? null : collectionFor(collection);
+    if (link && link.error) return link;
+    if (newName) run('UPDATE pl_batteries SET name = ? WHERE id = ?', newName, b.id);
+    if (link) run('UPDATE pl_batteries SET collection_id = ?, collection_name = ? WHERE id = ?', link.id, link.name, b.id);
+    if (info != null) run('UPDATE pl_batteries SET info = ? WHERE id = ?', infoText(info), b.id);
+    return { ok: true };
+  }
+
   // switch a part's tracking on or off: an untracked part is left out of counts and order plans
   function track(partId, tracked) {
     if (typeof tracked !== 'boolean') return { error: 'Say whether to track it' };
@@ -122,14 +157,18 @@ function createPlanner(repo) {
   function saveBattery(a, by) {
     const name = clean(a.name, 100); if (!name) return { error: 'The battery needs a name' };
     const old = battery(name);
+    const asked = a.collection_name != null ? a.collection_name : a.collection_id;
+    const link = asked == null ? null : collectionFor(asked);
+    if (link && link.error) return link;
     const v = {
-      collection_id: a.collection_id != null ? clean(a.collection_id, 40) : old ? old.collection_id : '', collection_name: a.collection_name != null ? clean(a.collection_name, 100) : old ? old.collection_name : '',
+      collection_id: link ? link.id : old ? old.collection_id : '', collection_name: link ? link.name : old ? old.collection_name : '',
       target: num(a.target_packs) != null ? Math.max(0, Math.floor(num(a.target_packs))) : old ? old.target : 0, premium: num(a.premium_percent) != null ? Math.min(100, Math.max(0, num(a.premium_percent))) : old ? old.premium_pct : 0,
     };
     const newName = clean(a.new_name, 100) || name;
     if (old) run('UPDATE pl_batteries SET name = ?, collection_id = ?, collection_name = ?, target = ?, premium_pct = ? WHERE id = ?', newName, v.collection_id, v.collection_name, v.target, v.premium, old.id);
     else run('INSERT INTO pl_batteries (name, collection_id, collection_name, target, premium_pct, by_name, at) VALUES (?, ?, ?, ?, ?, ?, ?)', newName, v.collection_id, v.collection_name, v.target, v.premium, by, now());
     if (a.active != null) run('UPDATE pl_batteries SET active = ? WHERE name = ?', a.active ? 1 : 0, newName);
+    if (a.info_html != null) run('UPDATE pl_batteries SET info = ? WHERE name = ?', infoText(a.info_html), newName);
     // a new battery goes to the bottom of the list
     if (!old) run('UPDATE pl_batteries SET position = (SELECT COALESCE(MAX(position), 0) + 1 FROM pl_batteries) WHERE name = ?', newName);
     return { saved: true, battery: newName, created: !old };
@@ -280,7 +319,7 @@ function createPlanner(repo) {
       if (last && last.price > 0) { i.cost = last.price; i.cost_from_bill = true; }
     }
     const batteries = all('SELECT * FROM pl_batteries ORDER BY position, id').map((b) => ({
-      id: b.id, active: !!b.active, name: b.name, collection: b.collection_name, collection_id: b.collection_id, target: b.target, premium_percent: b.premium_pct,
+      id: b.id, active: !!b.active, name: b.name, collection: b.collection_name, collection_id: b.collection_id, info: b.info, target: b.target, premium_percent: b.premium_pct,
       parts: all('SELECT * FROM pl_parts WHERE battery_id = ? ORDER BY id', b.id).map((p) => ({ id: p.id, tracked: !!p.tracked, name: p.name, qty: p.qty, unit: p.unit,
         options: all('SELECT * FROM pl_options WHERE part_id = ? ORDER BY id', p.id).map((o) => {
           const slots = all('SELECT * FROM pl_slots WHERE option_id = ?', o.id), of = (g) => slots.find((s) => s.grade === g);
@@ -373,7 +412,7 @@ function createPlanner(repo) {
     const { batteries, items } = load();
     return {
       batteries: batteries.map((b) => { const { draws, shown_standard, shown_premium, ...f } = figures(b, items); return { ...b, ...f, standard: shown_standard, premium: shown_premium }; }),
-      items: Object.fromEntries(items), trading: trading(batteries.filter((b) => b.active), items),
+      collections: collections(), items: Object.fromEntries(items), trading: trading(batteries.filter((b) => b.active), items),
       item_count: get('SELECT COUNT(*) AS n FROM pl_items').n, bill_lines: get('SELECT COUNT(*) AS n FROM pl_purchases').n,
     };
   }
@@ -403,7 +442,7 @@ function createPlanner(repo) {
     return rows;
   }
 
-  return { upsertItem, saveBill, saveCategories, linkedItems, saveItemFull, track, billSeen, markBill, keepBills, keepItems, saveBattery, arrange, savePart, linkSku, savePurchaser, saveQuote, saveItemDetails, remove, overview, orderPlan, findItems, itemHistory, exportRows };
+  return { upsertItem, saveBill, saveCategories, saveCollections, edit, linkedItems, saveItemFull, track, billSeen, markBill, keepBills, keepItems, saveBattery, arrange, savePart, linkSku, savePurchaser, saveQuote, saveItemDetails, remove, overview, orderPlan, findItems, itemHistory, exportRows };
 }
 
 module.exports = { createPlanner };

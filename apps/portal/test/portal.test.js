@@ -35,6 +35,7 @@ function zohoBooks() {
     const p = u.pathname.replace('/books/v3', ''), ok = (o) => reply({ code: 0, ...o });
     const store = (o) => reply({ status_code: '0', payload: { pagination: { has_more_page: false }, ...o } });
     if (u.pathname === '/storefront/api/v1/categories') return store({ categories: [{ category_id: 'c2', name: 'Glands', sibling_order: 2 }, { category_id: 'c1', name: 'Cells', sibling_order: 1 }] });
+    if (u.pathname === '/storefront/api/v1/collections') return store({ collections: [{ collection_id: 'k1', name: '32700' }] });
     if (u.pathname === '/storefront/api/v1/products') return store({ products: [{ category_id: 'c1', variants: [{ sku: 'CEL-1' }] }, { category_id: 'c2', variants: [{ sku: 'PG7-PLA' }, { sku: 'PG7-BRS' }] }] });
     if (p.startsWith('/items/')) { const x = state.items.find((i) => i.item_id === p.slice(7)); return ok({ item: { ...x, purchase_rate: x.item_id === 'i-cell' ? 0 : 7, minimum_order_quantity: x.item_id === 'i-brs' ? 5 : '' } }); }
     if (p === '/items') return ok({ items: state.items, page_context: { has_more_page: false } });
@@ -250,6 +251,18 @@ describe('crm', () => {
       // nickel has no Zoho item, so no pack count is given while it is tracked
       assert.deepEqual([b.packs_standard, b.packs_premium_first, b.not_available], [null, null, ['Gland · Nickel']]);
       assert.equal(b.parts[0].options[0].category, 'Cells');
+      // collection, name and info of a battery
+      assert.match((await c.tool('save_battery', { name: 'P40', collection_name: 'Nope' })).error, /32700/);
+      const id = (await s.admin.get('/api/planner')).data.batteries[0].id, url = '/api/planner/battery/' + id + '/details';
+      const first1 = async () => (await s.admin.get('/api/planner')).data.batteries[0];
+      assert.equal((await client(s.base).post(url, { name: 'X' })).status, 401);
+      await s.admin.post(url, { collection: 'k1', info: '<b>note</b>', name: 'P40 new' });
+      let now = await first1();
+      assert.deepEqual([now.name, now.collection, now.info], ['P40 new', '32700', '<b>note</b>']);
+      assert.equal((await s.admin.post(url, { name: '  ' })).status, 400);
+      await s.admin.post(url, { collection: '', name: 'P40', info: '' });
+      now = await first1();
+      assert.deepEqual([now.name, now.collection, now.info], ['P40', '', '']);
       // items get their MOQ and cost once they are linked and read again
       await c.tool('planner_refresh', {});
       const full = (await s.admin.get('/api/planner')).data.items;

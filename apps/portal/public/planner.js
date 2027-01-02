@@ -89,6 +89,33 @@
       return '<div class="pcat' + (g.name === 'Orphan' ? ' lost' : '') + '">' + esc(g.name) + ' <span>' + g.parts.length + '</span></div>' + g.parts.map(function (p) { return partRow(b, p); }).join('');
     }).join('');
   }
+  // which Zoho collection the battery belongs to, or orphan
+  function linkSelect(b) {
+    var found = data.collections.filter(function (c) { return c.id === b.collection_id || c.name.toLowerCase() === String(b.collection).toLowerCase(); })[0];
+    var opt = function (v, label, on) { return '<option value="' + esc(v) + '"' + (on ? ' selected' : '') + '>' + esc(label) + '</option>'; };
+    return '<select class="link' + (b.collection ? '' : ' none') + '" data-link="' + b.id + '" aria-label="Zoho collection for ' + esc(b.name) + '" title="Zoho collection">' + opt('', 'Orphan', !b.collection) +
+      (b.collection && !found ? opt(b.collection, b.collection + ' (not in Zoho)', true) : '') + data.collections.map(function (c) { return opt(c.id, '🔗 ' + c.name, found && found.id === c.id); }).join('') + '</select>';
+  }
+  function saveBattery(id, body, done) { return h.api('POST', '/api/planner/battery/' + id + '/details', body).then(load).then(done).catch(h.fail); }
+  function renamePop(b) {
+    show('Rename battery', '<form id="rn" class="row"><label>Name<input name="n" maxlength="100" value="' + esc(b.name) + '" required></label><button class="btn fit" type="submit">Save</button></form>');
+    $('rn').addEventListener('submit', function (e) { e.preventDefault(); saveBattery(b.id, { name: e.target.n.value }, function () { h.toast('Renamed'); }); });
+  }
+  // the HTML is shown in a sandboxed frame, so any script in it does not run
+  function infoPop(b, editing) {
+    editing = editing || !b.info;
+    show(b.name, editing ? '<form id="inf"><label>Info (HTML)<textarea name="t" rows="10" maxlength="20000" spellcheck="false" placeholder="&lt;b&gt;BMS&lt;/b&gt; 16S 50A&#10;&lt;ul&gt;&lt;li&gt;Box size 220 x 185 mm&lt;/li&gt;&lt;/ul&gt;">' + esc(b.info) + '</textarea></label><button class="btn sm" type="submit">Save</button></form>'
+      : '<iframe id="infv" class="infv" sandbox="allow-popups allow-popups-to-escape-sandbox" title="Battery info"></iframe><div><button class="btn ghost sm" type="button" id="infe">Edit</button></div>');
+    if (!editing) {
+      $('infv').srcdoc = '<base target="_blank"><style>body{font:14px system-ui,sans-serif;color:#1f2937;margin:10px}img,table{max-width:100%}td,th{border:1px solid #e2e8f0;padding:4px 8px}table{border-collapse:collapse}</style>' + b.info;
+      $('infe').addEventListener('click', function (e) { e.stopPropagation(); infoPop(b, true); });
+    } else $('inf').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var text = e.target.t.value;
+      saveBattery(b.id, { info: text }, function () { h.toast('Saved'); var now = data.batteries.filter(function (x) { return x.id === b.id; })[0]; if (now && now.info) infoPop(now); });
+    });
+  }
+
   var count = function (n) { return n == null ? '–' : num(n); };
   var countNote = function (n, missing) { return n == null ? (missing.length ? missing.length + ' tracked part' + (missing.length > 1 ? 's' : '') + ' not available' : 'nothing tracked') : 'battery packs'; };
 
@@ -96,11 +123,11 @@
     var level = b.premium == null ? 0 : b.target ? Math.min(100, Math.round(b.premium / b.target * 100)) : b.premium ? 100 : 0;
     var short = b.parts.filter(function (p) { return partState(b, p) === 'short'; }).length;
     var list = visible(), at = list.indexOf(b);
-    var bar = '<div class="lbar"><button type="button" class="onoff' + (b.active ? ' on' : '') + '" role="switch" aria-checked="' + b.active + '" data-toggle="' + b.id + '"><i></i>' + (b.active ? 'Active' : 'Inactive') + '</button><span class="moves">' +
+    var bar = '<div class="lbar"><button type="button" class="onoff' + (b.active ? ' on' : '') + '" role="switch" aria-checked="' + b.active + '" data-toggle="' + b.id + '"><i></i>' + (b.active ? 'Enabled' : 'Disabled') + '</button><span class="moves">' +
       '<button type="button" class="mv" data-move="' + b.id + '" data-swap="' + (at > 0 ? list[at - 1].id : '') + '"' + (at > 0 ? '' : ' disabled') + ' aria-label="Move ' + esc(b.name) + ' up" title="Move up">▲</button>' +
       '<button type="button" class="mv" data-move="' + b.id + '" data-swap="' + (at < list.length - 1 ? list[at + 1].id : '') + '"' + (at < list.length - 1 ? '' : ' disabled') + ' aria-label="Move ' + esc(b.name) + ' down" title="Move down">▼</button></span></div>';
     return '<section class="lane' + (b.active ? '' : ' inactive') + '"><div class="lg"><div class="cellwrap"><div class="cap"></div><button type="button" class="cell" data-open="premium" data-b="' + b.id + '"><span class="fill" style="height:' + level + '%"></span><span class="cin"><b>' + esc(b.name) + '</b>' + (b.premium == null ? '<span>not available</span>' : '<span class="big">' + num(b.premium) + '</span><span>packs</span>') + '</span></button>' +
-      '<div class="under">' + (b.collection ? '🔗 ' + esc(b.collection) : orphan('no collection')) + '</div><div class="under">Target ' + num(b.target) + ' · premium ' + num(b.premium_percent) + '%</div>' + bar + '</div>' +
+      '<div class="btools"><button type="button" class="ib" data-open="rename" data-b="' + b.id + '" aria-label="Rename ' + esc(b.name) + '" title="Rename">✎</button><button type="button" class="ib' + (b.info ? ' has' : '') + '" data-open="info" data-b="' + b.id + '" aria-label="Info about ' + esc(b.name) + '" title="Info">ⓘ</button></div>' + linkSelect(b) + '<div class="under">Target ' + num(b.target) + ' · premium ' + num(b.premium_percent) + '%</div>' + bar + '</div>' +
       '<div class="plist">' + 
       (b.parts.length ? '<div class="ph"><span>' + (cat ? b.parts.filter(function (p) { return categoryOf(p).name === cat; }).length + ' of ' : '') + b.parts.length + ' parts</span><span>Per battery</span><span>MOQ</span><span>Cost</span><span>Selling</span><span></span><span>Track</span></div>' + grouped(b) : '<div class="empty">No parts yet. Tell Claude: <i>"Add 112 cells per battery to ' + esc(b.name) + '"</i>.</div>') + '</div>' +
       '<div class="result"><button type="button" class="rbtn premium" data-open="premium" data-b="' + b.id + '">★ Premium first<b>' + count(b.premium) + '</b><span>' + countNote(b.premium, b.premium_missing) + '</span></button>' +
@@ -123,7 +150,7 @@
       '<select class="pick" id="pcategory" aria-label="Category">' + opt('', 'All categories', cat) + Object.keys(cats).sort(function (a, c) { return cats[a] - cats[c]; }).map(function (n) { return opt(n, n, cat); }).join('') + '</select>';
   }
   function seg() {
-    return '<div class="seg" role="group" aria-label="Show batteries">' + [['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All']].map(function (f) {
+    return '<div class="seg" role="group" aria-label="Show batteries">' + [['active', 'Enabled'], ['inactive', 'Disabled'], ['all', 'All']].map(function (f) {
       var n = data.batteries.filter(function (b) { return f[0] === 'all' || b.active === (f[0] === 'active'); }).length;
       return '<button type="button" class="segb' + (filter === f[0] ? ' on' : '') + '" aria-pressed="' + (filter === f[0]) + '" data-filter="' + f[0] + '">' + f[1] + ' ' + n + '</button>';
     }).join('') + '</div>';
@@ -140,6 +167,9 @@
     $('prefresh').addEventListener('click', function () { $('prefresh').disabled = true; h.api('POST', '/api/planner/refresh', {}).then(watch).catch(function (e) { $('prefresh').disabled = false; h.fail(e); }); });
     [['pbattery', function (v) { pick = v; }], ['pcategory', function (v) { cat = v; }]].forEach(function (d) {
       if ($(d[0])) $(d[0]).addEventListener('change', function (e) { d[1](e.target.value); draw(); });
+    });
+    [].forEach.call(h.view.querySelectorAll('[data-link]'), function (s) {
+      s.addEventListener('change', function () { saveBattery(s.dataset.link, { collection: s.value }, function () { h.toast(s.value ? 'Linked' : 'Marked orphan'); }); });
     });
     status(data.refresh);
   }
@@ -245,7 +275,7 @@
     if (t) {
       var id = t.dataset.toggle || t.dataset.move, on = t.dataset.toggle ? !data.batteries.filter(function (x) { return String(x.id) === id; })[0].active : null;
       t.disabled = true;
-      return h.api('POST', '/api/planner/battery/' + id, t.dataset.toggle ? { active: on } : { swap: Number(t.dataset.swap) }).then(load).then(function () { if (on !== null) h.toast(on ? 'Marked active' : 'Marked inactive'); }).catch(h.fail);
+      return h.api('POST', '/api/planner/battery/' + id, t.dataset.toggle ? { active: on } : { swap: Number(t.dataset.swap) }).then(load).then(function () { if (on !== null) h.toast(on ? 'Enabled' : 'Disabled'); }).catch(h.fail);
     }
     var o = e.target.closest('[data-open]'); if (!o) return;
     var b = data.batteries.filter(function (x) { return String(x.id) === o.dataset.b; })[0], i = data.items[o.dataset.item];
@@ -255,6 +285,8 @@
     else if ((k === 'premium' || k === 'standard') && b) packPop(b, k === 'premium');
     else if (k === 'order' && b) orderPop(b, b.target || Math.max(1, b.premium || 0), b.premium_percent);
     else if (k === 'all') orderPop(null);
+    else if (k === 'info' && b) infoPop(b);
+    else if (k === 'rename' && b) renamePop(b);
   });
 
   function load() {

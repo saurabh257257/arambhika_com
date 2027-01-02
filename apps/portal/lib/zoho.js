@@ -217,6 +217,9 @@ function createZoho(repo, { fetchFn = fetch, dc = 'in', gap = ADDRESS_GAP_MS, st
         if (i && gap) await new Promise((r) => setTimeout(r, gap));
         try { store.saveItemFull((await get('/items/' + encodeURIComponent(linked[i]))).item); } catch (e) { out.items_error = 'Some items could not be read in full; their earlier MOQ is kept.'; }
       }
+      try {
+        store.saveCollections((await storeList('collections', 'collections')).map((c) => ({ id: c.collection_id || c.id, name: c.name })));
+      } catch (e) { out.collections_error = 'Collections could not be read from Zoho Commerce; the earlier ones are kept.'; }
       // categories are read from Zoho Commerce each time; if it does not answer, the last ones are kept
       try {
         const list = await categories();
