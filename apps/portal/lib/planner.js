@@ -307,7 +307,7 @@ function createPlanner(repo) {
   function load() {
     const items = new Map();
     for (const r of all('SELECT * FROM pl_items WHERE id IN (SELECT item_id FROM pl_slots WHERE item_id IS NOT NULL)')) {
-      items.set(r.id, { id: r.id, sku: r.sku, name: r.name, unit: r.unit, stock: r.stock, rate: r.rate, hsn: r.hsn, gst: r.gst, sale_moq: r.min_order ?? r.zoho_moq ?? r.sale_moq, cost: r.cost, zoho_item_id: r.zoho_item_id,
+      items.set(r.id, { id: r.id, sku: r.sku, name: r.name, unit: r.unit, stock: r.stock, rate: r.rate, hsn: r.hsn, gst: r.gst, sale_moq: r.min_order ?? r.zoho_moq ?? r.sale_moq, moq_typed: r.min_order == null && r.zoho_moq == null && r.sale_moq != null, cost: r.cost, zoho_item_id: r.zoho_item_id,
         category: categoryOf(r.sku), buyers: buyers(r.id), details: all('SELECT key AS name, value FROM pl_details WHERE item_id = ?', r.id) });
     }
     // Zoho's cost price; where Zoho has none, the price on the last bill

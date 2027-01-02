@@ -114,3 +114,7 @@ tr.arbrow td { background: #eef2ff; }
 .ifacts { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
 .grade .scroll { overflow-x: auto; } .grade .pt { font-size: 12px; width: 100%; } .grade .pt th, .grade .pt td { padding: 4px 8px; white-space: nowrap; } .grade .pt td:first-child { white-space: normal; min-width: 180px; }
 .grade .det { justify-self: start; }
+
+/* anything read from Zoho is dark blue */
+.z, .iname, a.zl, .pcat, select.link, .trade .trow > span:first-child b, .dtable .drow > b, .dtable .drow > span:not(.dmore), .dbody td, .dbody .dsum { color: #1e3a8a; }
+.z { font-weight: 600; } .pcat.lost { color: #9a3412; } .sup { color: #111827; } select.link.none { color: #9a3412; }
