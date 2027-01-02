@@ -36,9 +36,9 @@ details.p > summary { padding: 8px 10px; cursor: pointer; list-style: none; } de
 .grade { border: 1px solid var(--line); border-radius: 9px; padding: 7px 8px; display: grid; gap: 4px; background: #fff; min-width: 0; } .grade.prem { border: 2px solid #d4a017; background: #fffbeb; }
 .gt { font-weight: 700; font-size: 12px; color: #92600a; } .iname { font-size: 12px; color: #334155; overflow-wrap: anywhere; }
 .det { justify-self: start; color: var(--teal); font-weight: 700; font-size: 12px; border: 1px solid #99d5ce; border-radius: 999px; padding: 1px 10px; background: #fff; cursor: pointer; }
-.pl { display: grid; grid-template-columns: minmax(0, 1fr) auto 52px; gap: 8px; align-items: center; font-size: 12px; padding: 4px 7px; border-radius: 7px; background: #f1f5f9; cursor: pointer; }
-.pl small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; } .pl .d { text-align: right; } .pl.isarb { background: #eef2ff; color: #3730a3; font-weight: 700; } .pl.cheap { background: #dcfce7; }
-.pl.find { grid-template-columns: minmax(0, 1fr) auto; background: #fef3c7; color: #92400e; font-weight: 700; cursor: default; }
+
+
+
 .bm { background: #3730a3; color: #fff; border-radius: 999px; padding: 0 6px; font-size: 10px; font-weight: 700; }
 .zl { color: var(--teal); font-weight: 700; font-size: 12px; text-decoration: none; } .zl:hover { text-decoration: underline; }
 .orph { display: inline-block; background: #ffedd5; color: #9a3412; border: 1px dashed #ea580c; border-radius: 6px; padding: 0 6px; font-size: 11px; font-weight: 700; }
@@ -78,7 +78,7 @@ main { padding: 10px 10px 40px; gap: 10px; } body.wide main { max-width: 1240px;
 .ph { font-size: 9px; padding: 0 9px; line-height: 1.2; } details.p { border-radius: 7px; } details.p > summary { padding: 3px 8px; font-size: 12px; } .pq { font-size: 11px; font-weight: 600; } .state { font-size: 10px; }
 .result { gap: 5px; } .rbtn { padding: 4px 8px; border-width: 1px; border-radius: 9px; font-size: 11px; gap: 0; } .rbtn b { font-size: 15px; } .rbtn span { font-size: 9.5px; line-height: 1.25; }
 .trade { padding: 10px; border-radius: 12px; top: 92px; max-height: calc(100vh - 102px); } .trade h3 { font-size: 13px; } .trade .muted { font-size: 11px; margin: 4px 0; } .sp, .trow { font-size: 12px; padding: 5px 2px; }
-.pbody .totals { font-size: 11px; padding: 4px 8px; margin-bottom: 5px; } .opts { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 6px; } .opt { padding: 5px; gap: 4px; } .grade { padding: 5px 6px; gap: 2px; } .pl { font-size: 11px; padding: 2px 6px; } .pl small { font-size: 10px; }
+
 dialog#pop { font-size: 13px; padding: 14px; }
 @media (max-width: 900px) { .pgrid { grid-template-columns: minmax(0, 1fr); } .trade { position: static; max-height: none; } }
 @container (max-width: 600px) { .lg { grid-template-columns: 96px minmax(0, 1fr); } .result { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -108,3 +108,9 @@ dialog#pop textarea { width: 100%; font: 12.5px ui-monospace, Consolas, monospac
 .ifacts small { color: #64748b; }
 .suph { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #475569; margin: 8px 0 3px; }
 tr.arbrow td { background: #eef2ff; }
+
+/* one material per row, so its suppliers fit as a table */
+.pbody .opts { grid-template-columns: minmax(0, 1fr); }
+.ifacts { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.grade .scroll { overflow-x: auto; } .grade .pt { font-size: 12px; width: 100%; } .grade .pt th, .grade .pt td { padding: 4px 8px; white-space: nowrap; } .grade .pt td:first-child { white-space: normal; min-width: 180px; }
+.grade .det { justify-self: start; }

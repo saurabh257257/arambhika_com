@@ -296,7 +296,7 @@ function createPlanner(repo) {
     const people = new Map(all('SELECT * FROM pl_purchasers').map((p) => [p.id, p]));
     const list = all('SELECT * FROM pl_quotes WHERE item_id = ?', itemId).map((q) => {
       const p = people.get(q.purchaser_id);
-      return { name: p.name, phone: p.phone, benchmark: !!p.benchmark, price: q.price, buy_moq: q.buy_moq, days: q.lead_days, unit: q.unit, per: q.pieces };
+      return { name: p.name, phone: p.phone, benchmark: !!p.benchmark, price: q.price, buy_moq: q.buy_moq, days: q.lead_days, unit: q.unit, per: q.pieces, quoted_on: q.quoted_on, by: q.by_name };
     }).sort((a, b) => a.price - b.price);
     const mark = [...people.values()].find((p) => p.benchmark), ref = list.find((b) => b.benchmark);
     for (const b of list) b.vs_benchmark = ref && b !== ref && ref.price ? round2((b.price - ref.price) / ref.price * 100) : null;

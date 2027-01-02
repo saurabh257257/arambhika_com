@@ -26,21 +26,10 @@
     return p.options.some(function (o) { return !item(o.general) && !item(o.premium); }) ? 'orphan' : 'ok';
   }
 
-  function buyerLines(i) {
-    if (!i.buyers.length) return '<div class="pl find"><span>No supplier yet</span></div>';
-    var low = Math.min.apply(null, i.buyers.filter(function (b) { return b.price > 0; }).map(function (b) { return b.price; }));
-    return i.buyers.map(function (b, n) {
-      if (b.price == null) return '<div class="pl find"><span>' + (n + 1) + '. ' + esc(b.name) + ' <span class="bm">Benchmark</span></span><span>Price to find out</span></div>';
-      var note = [b.buy_moq ? 'MOQ ' + num(b.buy_moq) : '', b.days != null ? b.days + ' days' : ''].filter(Boolean).join(' · ');
-      return '<div class="pl' + (b.benchmark ? ' isarb' : b.vs_benchmark < 0 ? ' cheap' : '') + '"><span>' + (n + 1) + '. ' + esc(b.name) + (b.benchmark ? ' <span class="bm">Benchmark</span>' : '') + (note ? '<small>' + note + '</small>' : '') + '</span><b>' + money(b.price) + '</b><span class="d">' +
-        (b.benchmark ? '' : b.vs_benchmark != null ? (b.vs_benchmark < 0 ? '<span class="down">▼ ' + num(-b.vs_benchmark) + '%</span>' : b.vs_benchmark > 0 ? '<span class="up">▲ ' + num(b.vs_benchmark) + '%</span>' : '=') : b.price === low ? 'lowest' : '') + '</span></div>';
-    }).join('');
-  }
-
   function grade(i, title, premium) {
     if (!i && premium) return '';
     return '<div class="grade' + (premium ? ' prem' : '') + '">' + (title ? '<span class="gt">' + title + '</span>' : '') +
-      (i ? '<div class="iname">' + esc(i.name) + '</div><div>' + zlink(i) + '</div><div class="ifacts">' + [['MOQ', i.sale_moq ? num(i.sale_moq) + ' ' + esc(i.unit) : '–'], ['Stock', num(i.stock) + ' ' + esc(i.unit)], ['Buying', i.cost ? money(i.cost) : '–'], ['Selling', i.rate ? money(i.rate) : '–']].map(function (x) { return '<span><small>' + x[0] + '</small><b>' + x[1] + '</b></span>'; }).join('') + '</div><button type="button" class="det" data-open="item" data-item="' + i.id + '">ⓘ Item details</button><div class="suph">Suppliers' + (i.buyers.length ? ' (' + i.buyers.length + ')' : '') + '</div>' + buyerLines(i)
+      (i ? '<div class="iname">' + esc(i.name) + '</div><div>' + zlink(i) + '</div><div class="ifacts">' + [['MOQ', i.sale_moq ? num(i.sale_moq) + ' ' + esc(i.unit) : '–'], ['Stock', num(i.stock) + ' ' + esc(i.unit)], ['Buying', i.cost ? money(i.cost) : '–'], ['Selling', i.rate ? money(i.rate) : '–']].map(function (x) { return '<span><small>' + x[0] + '</small><b>' + x[1] + '</b></span>'; }).join('') + '</div><button type="button" class="det" data-open="item" data-item="' + i.id + '">ⓘ Item details</button><div class="suph">Suppliers' + (i.buyers.length ? ' (' + i.buyers.length + ')' : '') + '</div>' + supplierTable(i)
         : '<div>' + orphan('no Zoho item linked') + '</div><span class="muted small">Stock unknown, not counted</span>') + '</div>';
   }
 
@@ -239,13 +228,18 @@
     var diff = function (b) {
       if (!(b.price > 0)) return '–';
       var v = (b.price - base) / base * 100;
-      if (Math.abs(v) < 0.005) return ref ? (b.benchmark ? 'Benchmark' : 'same') : 'Cheapest';
+      if (Math.abs(v) < 0.005) return ref ? (b.benchmark ? '–' : 'same') : 'cheapest';
       return v < 0 ? '<span class="down">▼ ' + num(-v) + '%</span>' : '<span class="up">▲ ' + num(v) + '%</span>';
     };
-    return table(['Supplier', 'Unit', 'Rate', 'MOQ', 'Price / ' + esc(unitName(i.unit)), ref ? '% vs ' + esc(ref.name.split(' ')[0]) : '% vs cheapest'], i.buyers.map(function (b) {
-      var per = b.per || 1, unit = b.unit || i.unit;
-      return { cls: b.benchmark ? 'arbrow' : '', cells: ['<b>' + esc(b.name) + '</b>' + (b.benchmark ? ' <span class="bm">Benchmark</span>' : '') + (b.phone || b.days != null ? '<div class="muted small">' + [b.phone ? esc(b.phone) : '', b.days != null ? b.days + ' days to deliver' : ''].filter(Boolean).join(' · ') + '</div>' : ''), b.price > 0 ? esc(unit) + (per > 1 ? ' of ' + num(per) : '') : '–', b.price > 0 ? money(b.price * per) : 'to find out', b.buy_moq ? num(b.buy_moq) + ' ' + esc(i.unit) : '–', b.price > 0 ? money(b.price) : '–', diff(b)] };
+    return table(['Supplier (mobile)', 'Unit', 'Rate', 'MOQ', 'Rate / ' + esc(unitName(i.unit)), 'Comparison', 'Benchmark'], i.buyers.map(function (b) {
+      var per = b.per || 1, has = b.price > 0;
+      var who = '<b>' + esc(b.name) + '</b>' + (b.phone ? ' <span class="muted">(' + esc(b.phone) + ')</span>' : '') + ' <button type="button" class="fx" data-open="sup" data-item="' + i.id + '" data-who="' + esc(b.name) + '" aria-label="About ' + esc(b.name) + '" title="Supplier details">ⓘ</button>';
+      return { cls: b.benchmark ? 'arbrow' : '', cells: [who, has ? esc(b.unit || i.unit) + (per > 1 ? ' of ' + num(per) : '') : '–', has ? money(b.price * per) : 'to find out', b.buy_moq ? num(b.buy_moq) + ' ' + esc(i.unit) : '–', has ? money(b.price) : '–', diff(b), b.benchmark ? '<span class="bm">Benchmark</span>' : ''] };
     }));
+  }
+  function supplierPop(i, who) {
+    var b = i.buyers.filter(function (x) { return x.name === who; })[0]; if (!b) return;
+    show(b.name, table(['Detail', 'Value'], [['Mobile', esc(b.phone || '–')], ['Item', esc(i.name)], ['Delivery', b.days != null ? num(b.days) + ' days' : '–'], ['Price given on', b.quoted_on ? day(b.quoted_on) : '–'], ['Recorded by', esc(b.by || '–')], ['Benchmark', b.benchmark ? 'Yes' : 'No']]) + '<p class="muted">Change these by telling Claude.</p>');
   }
   var unitName = function (u) { return /^(pcs|nos|pc|no)$/i.test(u) ? 'piece' : u; };
   function formulaPop() {
@@ -303,6 +297,7 @@
       return h.api('POST', '/api/planner/battery/' + id, t.dataset.toggle ? { active: on } : { swap: Number(t.dataset.swap) }).then(load).then(function () { if (on !== null) h.toast(on ? 'Enabled' : 'Disabled'); }).catch(h.fail);
     }
     var o = e.target.closest('[data-open]'); if (!o) return;
+    if (o.dataset.open === 'sup') return supplierPop(data.items[o.dataset.item], o.dataset.who);
     if (o.dataset.open === 'formula') return formulaPop();
     var b = data.batteries.filter(function (x) { return String(x.id) === o.dataset.b; })[0], i = data.items[o.dataset.item];
     var k = o.dataset.open;
