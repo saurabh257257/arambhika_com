@@ -304,17 +304,18 @@ function createPlanner(repo) {
     return mark && !ref ? [{ name: mark.name, benchmark: true, price: null }, ...out] : out;
   }
 
+  const lastBought = (itemId) => get('SELECT price, date FROM pl_purchases WHERE item_id = ? AND price > 0 ORDER BY date DESC, bill_number DESC LIMIT 1', itemId);
+
   function load() {
     const items = new Map();
     for (const r of all('SELECT * FROM pl_items WHERE id IN (SELECT item_id FROM pl_slots WHERE item_id IS NOT NULL)')) {
       items.set(r.id, { id: r.id, sku: r.sku, name: r.name, unit: r.unit, stock: r.stock, rate: r.rate, hsn: r.hsn, gst: r.gst, sale_moq: r.min_order ?? r.zoho_moq ?? r.sale_moq, moq_typed: r.min_order == null && r.zoho_moq == null && r.sale_moq != null, cost: r.cost, zoho_item_id: r.zoho_item_id,
         category: categoryOf(r.sku), buyers: buyers(r.id), details: all('SELECT key AS name, value FROM pl_details WHERE item_id = ?', r.id) });
     }
-    // Zoho's cost price; where Zoho has none, the price on the last bill
+    // the buying price is what it was last bought at; the cost price in Zoho only for an item never bought
     for (const i of items.values()) {
-      if (i.cost) continue;
-      const last = get('SELECT price FROM pl_purchases WHERE item_id = ? ORDER BY date DESC, bill_number DESC LIMIT 1', i.id);
-      if (last && last.price > 0) { i.cost = last.price; i.cost_from_bill = true; }
+      const last = lastBought(i.id);
+      if (last) { i.cost = last.price; i.cost_from_bill = true; i.cost_date = last.date; }
     }
     const batteries = all('SELECT * FROM pl_batteries ORDER BY position, id').map((b) => ({
       id: b.id, active: !!b.active, name: b.name, collection: b.collection_name, collection_id: b.collection_id, info: b.info, target: b.target, premium_percent: b.premium_pct,
@@ -418,7 +419,7 @@ function createPlanner(repo) {
   }
   function itemHistory(sku) {
     const item = bySku(sku); if (!item) return noSku(sku);
-    return { sku: item.sku, name: item.name, unit: item.unit, stock: item.stock, sale_moq: item.min_order ?? item.zoho_moq ?? item.sale_moq, cost: item.cost, selling_price: item.rate, details: all('SELECT key AS name, value FROM pl_details WHERE item_id = ?', item.id), purchasers: buyers(item.id) };
+    return { sku: item.sku, name: item.name, unit: item.unit, stock: item.stock, sale_moq: item.min_order ?? item.zoho_moq ?? item.sale_moq, cost: (lastBought(item.id) || {}).price ?? item.cost, selling_price: item.rate, details: all('SELECT key AS name, value FROM pl_details WHERE item_id = ?', item.id), purchasers: buyers(item.id) };
   }
 
   // one row per battery, part, option, grade and purchaser, for the CSV download

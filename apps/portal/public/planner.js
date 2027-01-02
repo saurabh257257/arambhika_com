@@ -230,7 +230,7 @@
     var use = [];
     data.batteries.forEach(function (b) { b.parts.forEach(function (p) { p.options.forEach(function (o) { if (o.general === i.id || o.premium === i.id) use.push([esc(b.name), esc(p.name + (o.material ? ' · ' + o.material : '')), num(p.qty) + ' ' + esc(p.unit), num(o.share) + '%']); }); }); });
     var z = function (t) { return '<span class="z">' + t + '</span>'; };
-    show(i.name, '<h4>Item</h4>' + table(['Detail', 'Value'], [['SKU', z(esc(i.sku || '–'))], ['HSN code', z(esc(i.hsn || '–'))], ['GST', z(i.gst == null ? '–' : num(i.gst) + '%')], ['Unit', z(esc(i.unit))], ['Buying price', shown(i, 'cost') + (i.cost_from_bill ? ' (last bill)' : '')], ['Selling price', shown(i, 'rate')], ['Stock on hand', z(num(i.stock) + ' ' + esc(i.unit))], ['MOQ', shown(i, 'sale_moq', true)]]) + '<p>' + zlink(i) + '</p>' +
+    show(i.name, '<h4>Item</h4>' + table(['Detail', 'Value'], [['SKU', z(esc(i.sku || '–'))], ['HSN code', z(esc(i.hsn || '–'))], ['GST', z(i.gst == null ? '–' : num(i.gst) + '%')], ['Unit', z(esc(i.unit))], ['Buying price', shown(i, 'cost') + (i.cost_from_bill ? ' (last bought ' + day(i.cost_date) + ')' : '')], ['Selling price', shown(i, 'rate')], ['Stock on hand', z(num(i.stock) + ' ' + esc(i.unit))], ['MOQ', shown(i, 'sale_moq', true)]]) + '<p>' + zlink(i) + '</p>' +
       '<h4>Suppliers</h4>' + supplierTable(i) + '<h4>Used in</h4>' + table(['Battery', 'Part', 'Per battery', 'Share'], use));
   }
   // every supplier of an item, compared on the price of one piece with the benchmark, or with the cheapest while it has no price
@@ -262,7 +262,7 @@
       ['Colour', '<span class="z">Dark blue</span> is from Zoho. Black is typed in, worked out, or taken from a supplier.'],
       ['MOQ', 'The smallest minimum order quantity in Zoho among the items linked to this part. If Zoho has none, the MOQ of the supplier with the best price.'],
       ['Supplier prices', 'Only what you have told Claude. Nothing about suppliers is read from Zoho.'],
-      ['Cost / Buying', 'Purchase price in Zoho, else the price on the last bill, else the best supplier rate.'],
+      ['Cost / Buying', 'The price it was last bought at (latest Zoho bill). Never bought: the purchase price in Zoho, else the best supplier rate.'],
       ['Selling', 'Selling price in Zoho, else the best supplier rate (which leaves no margin). A range where the options differ.'],
       ['Needed', 'Per battery × target packs'],
       ['OK / Short', 'Short when, for any option, stock (general + premium) is less than per battery × target packs × that option\u2019s share'],
