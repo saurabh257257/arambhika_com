@@ -74,25 +74,6 @@ function open(dataDir) {
     },
     members: () => all('SELECT id, name, username, role, active, created_at FROM members WHERE deleted = 0 ORDER BY name COLLATE NOCASE'),
     member: (mid) => plain(get('SELECT id, name, username, role, active FROM members WHERE id = ?', mid)),
-    setPassword(mid, password, by = 'admin') {
-      if (String(password || '').length < 10) return { error: 'The password needs at least 10 characters' };
-      if (!get('SELECT id FROM members WHERE id = ?', mid)) return { error: 'Member not found', status: 404 };
-      run('UPDATE members SET pass_hash = ? WHERE id = ?', hashPassword(password), mid); run('DELETE FROM oauth_tokens WHERE member_id = ?', mid); audit(by, 'Reset password of ' + get('SELECT username FROM members WHERE id = ?', mid).username);
-      return { ok: true };
-    },
-    // permanent for the person: their login and sign-ins end and they disappear from every list. Their past work keeps their name.
-    // The admin must type the member's username to confirm.
-    deleteMember(mid, confirm, by = 'admin') {
-      const m = get('SELECT id, name, username FROM members WHERE id = ? AND deleted = 0', String(mid || ''));
-      if (!m) return { error: 'Member not found', status: 404 };
-      if (clean(confirm, 40).toLowerCase() !== m.username) return { error: 'Type the member\'s username to confirm' };
-      tx(() => {
-        run('DELETE FROM oauth_tokens WHERE member_id = ?', m.id);
-        run('UPDATE members SET deleted = 1, active = 0, username = ? WHERE id = ?', 'deleted-' + m.id.slice(0, 8), m.id);
-      });
-      audit(by, 'DELETED member ' + m.name + ' (' + m.username + ')');
-      return { ok: true, name: m.name };
-    },
     setActive(mid, active, by = 'admin') {
       if (!get('SELECT id FROM members WHERE id = ?', mid)) return { error: 'Member not found', status: 404 };
       run('UPDATE members SET active = ? WHERE id = ?', active ? 1 : 0, mid); if (!active) run('DELETE FROM oauth_tokens WHERE member_id = ?', mid); audit(by, (active ? 'Switched on ' : 'Switched off ') + get('SELECT username FROM members WHERE id = ?', mid).username);
@@ -123,7 +104,6 @@ function open(dataDir) {
       const m = get('SELECT id FROM members WHERE id = ? AND active = 1', t.member_id);
       return m ? this.issueTokens(m.id, clientId) : null;
     },
-    revokeTokens: (mid) => run('DELETE FROM oauth_tokens WHERE member_id = ?', mid),
     login(username, password) {
       const m = get('SELECT * FROM members WHERE username = ? AND active = 1', clean(username, 40).toLowerCase());
       return m && checkPassword(password, m.pass_hash) ? { id: m.id, name: m.name, username: m.username, role: m.role } : null;

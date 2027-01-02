@@ -10,7 +10,11 @@
   var nice = function (v) { return NICE[v] || v || ''; };
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  // a past day chosen top right: everything shown comes from that day's snapshot, and nothing can be changed
+  var day = '';
   function api(method, url, body) {
+    if (day && method !== 'GET' && url.indexOf('/api/auth/') !== 0) return Promise.reject(new Error('This is a past day: choose Today to change things'));
+    if (day && method === 'GET' && /^\/api\/(planner|customers)(\/\d+)?(\?|$)/.test(url)) url += (url.indexOf('?') < 0 ? '?' : '&') + 'day=' + day;
     var o = { method: method, headers: {} };
     if (body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(body); }
     return fetch(url, o).then(function (r) {
@@ -24,7 +28,6 @@
   function when(iso) { return iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; }
   function ago(iso) { if (!iso) return 'Never'; var d = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : d + ' days ago'; }
   function money(n) { return n == null || n === '' ? '' : '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
-  function size(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
   function pill(t, tone) { return '<span class="pill ' + (tone || '') + '">' + esc(t) + '</span>'; }
   function facts(list) { return '<div class="facts">' + list.filter(function (f) { return f[1]; }).map(function (f) { return '<div class="fact"><small>' + esc(f[0]) + '</small><b>' + esc(f[1]) + '</b></div>'; }).join('') + '</div>'; }
   function debounce(input, fn) { var t; input.addEventListener('input', function () { clearTimeout(t); t = setTimeout(fn, 250); }); }
@@ -129,7 +132,7 @@
         '<div><button class="btn" id="refresh" type="button">Refresh from Zoho</button><div class="muted small">' + (c.zoho_checked_at ? 'Last read ' + when(c.zoho_checked_at) : 'Never read') + '</div></div></div>' +
         facts([['Mobile', c.mobile], ['Address', c.address], ['City / state', place], ['GST', c.gstin], ['Email', c.email], ['What they do', c.about], ['Looking for', c.looking_for], ['For', c.application], ['Cell type / size', c.cell_format], ['Quantity', c.monthly_volume], ['How soon', nice(c.urgency)]]) +
         (c.contacts.length ? '<h4>People there</h4>' + c.contacts.map(function (k) { return '<div class="small"><b>' + esc(k.name) + '</b>' + (k.role ? ' (' + esc(k.role) + ')' : '') + ' &middot; ' + esc(k.mobile) + (k.email ? ' &middot; ' + esc(k.email) : '') + (me.role === 'admin' ? ' &middot; <a href="#" data-rmc="' + k.mobile + '" data-name="' + esc(k.name) + '">remove</a>' : '') + '</div>'; }).join('') : '') +
-        (c.files.length ? '<h4>Files</h4>' + c.files.map(function (f) { return '<div class="small"><a href="/api/files/' + f.id + '?download=1" download>' + esc(f.name) + '</a>' + (f.note ? ' <span class="muted">' + esc(f.note) + '</span>' : '') + '</div>'; }).join('') : '') + '</div>' +
+        '</div>' +
         '<div class="card"><div class="seg" id="seg">' + [['invoices', 'Invoices'], ['quotes', 'Quotes'], ['log', 'Log']].map(function (t) { return '<button class="segb' + (tab === t[0] ? ' on' : '') + '" data-v="' + t[0] + '" type="button">' + t[1] + ' (' + count[t[0]] + ')</button>'; }).join('') + '</div><div id="tabBody">' + tabHtml(c, docs) + '</div></div>' +
         (me.role === 'admin' ? '<div class="card" style="border-color:#fecaca"><div class="between"><div class="muted small">Admin only. Deletes this customer and their log for good. Zoho Books is not touched.</div><button class="btn bad sm" id="delCust" type="button">Delete customer</button></div></div>' : '');
       $('seg').addEventListener('click', function (e) {
@@ -208,5 +211,16 @@
   view.addEventListener('click', function (e) { if (e.target.closest('a, button, summary, select, input')) return; var g = e.target.closest('[data-go]'); if (g) location.hash = g.dataset.go; });
   $('out').addEventListener('click', function () { api('POST', '/api/auth/logout', {}).then(function () { location.replace('/login.html'); }); });
   window.addEventListener('hashchange', route);
+  var dmy = function (d) { return d.split('-').reverse().join('-'); };
+  api('GET', '/api/snapshots').then(function (r) {
+    $('day').insertAdjacentHTML('beforeend', r.days.map(function (x) { return '<option value="' + esc(x.day) + '">' + dmy(x.day) + '</option>'; }).join(''));
+  }).catch(function () {});
+  $('day').addEventListener('change', function (e) {
+    day = e.target.value;
+    document.body.classList.toggle('past', !!day);
+    $('pastbar').hidden = !day;
+    $('pastbar').textContent = day ? 'Showing ' + dmy(day) + ' as it was. Read only.' : '';
+    route();
+  });
   api('GET', '/api/me').then(function (r) { me = r.user; route(); }).catch(fail);
 })();

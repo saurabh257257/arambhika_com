@@ -10,6 +10,7 @@ const oauth = require('./lib/oauth');
 const { createZoho } = require('./lib/zoho');
 const { createPlanner } = require('./lib/planner');
 const { toCsv, customerRows } = require('./lib/csv');
+const { createSnapshots } = require('./lib/snapshots');
 
 const safeEqual = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
@@ -20,6 +21,7 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
   const zoho = createZoho(repo, { fetchFn: fetchFn || fetch, dc: zohoDc, gap: zohoGap });
   const planner = createPlanner(repo);
   const ctx = { repo, zoho, planner };
+  const snapshots = createSnapshots(repo, planner);
 
   const app = express();
   app.set('trust proxy', 1);
@@ -109,6 +111,18 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
   app.get('/api/me', (req, res) => res.json({ user: req.user, types: TYPES }));
 
   const answer = (res, r, body) => (r.error ? res.status(r.status || 400).json({ error: r.error }) : res.json(body || { ok: true }));
+  // ---- a past day: ?day=YYYY-MM-DD answers from that day's snapshot ----
+  app.get('/api/snapshots', (req, res) => res.json({ days: snapshots.days() }));
+  app.use('/api', (req, res, next) => {
+    if (req.method !== 'GET' || !req.query.day) return next();
+    const snap = snapshots.load(String(req.query.day));
+    if (!snap) return res.status(404).json({ error: 'Nothing was kept for that day' });
+    const parts = req.path.split('/').filter(Boolean);
+    if (req.path === '/planner') return res.json({ ...snap.planner, refresh: { running: false, last: { at: snap.at } } });
+    if (req.path === '/customers') return res.json({ customers: snapshots.customers(snap, req.query), options: snap.options });
+    if (parts[0] === 'customers' && parts.length === 2) { const one = snap.detail[parts[1]]; return one ? res.json({ ...one, zoho: false }) : res.status(404).json({ error: 'That customer was not there on this day' }); }
+    res.status(400).json({ error: 'Not kept in the daily snapshot' });
+  });
   // ---- customers (view only, apart from refreshing from Zoho) ----
   // Refresh from Zoho for all customers: starts in the background, and the page asks how far it has got
   app.get('/api/sync', (req, res) => res.json(zoho.syncState()));
@@ -179,19 +193,8 @@ function createApp({ dataDir, adminPassword, sessionSecret, fetchFn, zohoDc = 'i
     catch (e) { done(String(e.message).slice(0, 200)); }
   });
 
-  // pictures show in the page; anything else is only ever sent as a download
-  const INLINE = /^image\/(png|jpeg|webp|gif)$/;
-  app.get('/api/files/:id', (req, res) => {
-    const f = repo.file(req.params.id), p = repo.filePath(req.params.id);
-    if (!f || !p || !require('fs').existsSync(p)) return res.status(404).json({ error: 'File not found' });
-    const inline = INLINE.test(f.mime) && req.query.download !== '1';
-    res.set({ 'Content-Type': inline ? f.mime : 'application/octet-stream', 'Cache-Control': 'private, no-store',
-      'Content-Disposition': (inline ? 'inline' : 'attachment') + '; filename="' + f.name.replace(/[^\x20-\x7e]/g, '_') + '"' });
-    require('fs').createReadStream(p).pipe(res);
-  });
-
   app.use((req, res) => (req.originalUrl.startsWith('/api/') ? res.status(404).json({ error: 'Not found' }) : res.status(404).type('text').send('Not found')));
-  app.repo = repo; app.zoho = zoho;
+  app.repo = repo; app.zoho = zoho; app.snapshots = snapshots;
   return app;
 }
 

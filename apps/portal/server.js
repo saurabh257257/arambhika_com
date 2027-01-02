@@ -16,4 +16,5 @@ try {
   console.error(err.message);
   process.exit(1);
 }
+app.snapshots.schedule(app.zoho);
 app.listen(PORT, () => console.log(`Portal running on http://localhost:${PORT}`));

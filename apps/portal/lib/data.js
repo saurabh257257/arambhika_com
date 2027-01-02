@@ -1,8 +1,6 @@
 // Customers, their log, contacts, files, and what was read from Zoho Books. Every write names who made it. A mobile number is
 // the key of a customer: it is cleaned to 10 digits first, and a second row with the same number is refused.
 'use strict';
-const fs = require('fs');
-const filecheck = require('./filecheck');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -94,19 +92,6 @@ module.exports = function data({ get, all, run, audit, plain, dataDir, tx }) {
       audit(by, 'Logged ' + type + ' for ' + c.name);
       return { interaction: i };
     },
-    addFile({ mobile: m0, interactionId, name, note, buffer }, by) {
-      const m = mobile(m0), c = m && get('SELECT name FROM customers WHERE mobile = ?', m);
-      if (!c) return { error: 'No customer with that mobile number', status: 404 };
-      if (buffer && buffer.length > 10 * 1024 * 1024) return { error: 'The file is too big (10 MB at most)' };
-      const ck = filecheck.check(name, buffer); if (!ck.ok) return { error: ck.error };
-      const nt = clean(note, 240); if (nt.length < 8) return { error: NOTE_ERR };
-      const f = { id: id(), customer_mobile: m, interaction_id: interactionId || null, name: clean(name, 150).replace(/[\\/:*?"<>|]/g, '') || 'file', mime: ck.mime, size: buffer.length, note: nt, by_member: by, at: now() };
-      fs.writeFileSync(path.join(dataDir, 'files', f.id), buffer);
-      run('INSERT INTO files (id, customer_mobile, interaction_id, name, mime, size, note, by_member, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', f.id, f.customer_mobile, f.interaction_id, f.name, f.mime, f.size, f.note, f.by_member, f.at);
-      audit(by, 'Uploaded ' + f.name + ' for ' + c.name);
-      return { file: f };
-    },
-    // search looks at names, companies, places, what they want, and the text of everything that happened with them
     customers({ q, buyer, state, sort } = {}) {
       const where = [], args = [];
       const term = clean(q, 60).toLowerCase(), dg = String(q || '').replace(/\D/g, '');
@@ -143,7 +128,6 @@ module.exports = function data({ get, all, run, audit, plain, dataDir, tx }) {
       return {
         ...c,
         interactions: all('SELECT i.*, mm.name AS by_name FROM interactions i LEFT JOIN members mm ON mm.id = i.by_member WHERE i.customer_mobile = ? ORDER BY i.at DESC, i.rowid DESC', m).map(plain),
-        files: all('SELECT f.*, mm.name AS by_name FROM files f LEFT JOIN members mm ON mm.id = f.by_member WHERE f.customer_mobile = ? ORDER BY f.at DESC', m).map(plain),
         contacts: all('SELECT * FROM customer_contacts WHERE customer_mobile = ? ORDER BY name COLLATE NOCASE', m).map(plain),
         missing: missing(c),
       };
@@ -239,7 +223,6 @@ module.exports = function data({ get, all, run, audit, plain, dataDir, tx }) {
       if (!c) return { error: 'Customer not found', status: 404 };
       const files = all('SELECT id FROM files WHERE customer_mobile = ?', m), n = get('SELECT COUNT(*) AS n FROM interactions WHERE customer_mobile = ?', m).n;
       tx(() => { run('DELETE FROM customer_contacts WHERE customer_mobile = ?', m); run('DELETE FROM zoho_docs WHERE customer_mobile = ?', m); run('DELETE FROM files WHERE customer_mobile = ?', m); run('DELETE FROM interactions WHERE customer_mobile = ?', m); run('DELETE FROM customers WHERE mobile = ?', m); });
-      for (const f of files) { try { fs.unlinkSync(path.join(dataDir, 'files', f.id)); } catch (e) { /* already gone */ } }
       audit(by, 'DELETED customer ' + c.name + ' (' + m + ') with ' + n + ' interaction' + (n === 1 ? '' : 's') + ' and ' + files.length + ' file' + (files.length === 1 ? '' : 's'));
       return { ok: true, name: c.name, interactions: n, files: files.length };
     },
@@ -247,8 +230,6 @@ module.exports = function data({ get, all, run, audit, plain, dataDir, tx }) {
     followUps(upTo) {
       return all("SELECT c.mobile, c.name, c.company, i.type, i.summary, i.next_date, m.name AS by_name FROM customers c JOIN interactions i ON i.id = (SELECT id FROM interactions WHERE customer_mobile = c.mobile ORDER BY at DESC, rowid DESC LIMIT 1) LEFT JOIN members m ON m.id = i.by_member WHERE i.next_date IS NOT NULL AND i.next_date <= ? ORDER BY i.next_date", upTo).map(plain);
     },
-    file: (fid) => plain(get('SELECT * FROM files WHERE id = ?', fid)),
-    filePath: (fid) => (/^[0-9a-f-]{36}$/.test(fid) ? path.join(dataDir, 'files', fid) : null),
 
   };
   return repo;

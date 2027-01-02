@@ -33,9 +33,13 @@ reads items, stock and purchase bills. Bills need the `ZohoBooks.bills.READ` sco
 
 - A **sale MOQ** comes from a Zoho item custom field called `Sale MOQ` (`cf_sale_moq`) if there is one, else from `save_item_details`.
 - Premium and general are separate slots on a part. A part with material options gets a 10% buffer in the order plan.
-- The collection name is typed through Claude; the CRM does not read collections from Zoho Commerce.
+- Categories and collections are read from Zoho Commerce on each refresh; a battery is linked to a collection on its card. MOQ and cost come from Zoho Books.
 
 **Download** (top right) gives customers or the planner as CSV. Any signed-in member can see the planner, including purchase prices, and download both.
+
+## Daily snapshots
+
+At 11:55 PM India time the planner is read from Zoho, and at 11:59 PM the customers and the planner are kept as that day's snapshot. Choose a day top right to see it, read only. If the server is not running at that time, that day has no snapshot.
 
 ## Storage, running, deploying
 

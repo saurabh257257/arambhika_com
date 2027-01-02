@@ -276,7 +276,6 @@ describe('crm', () => {
       assert.deepEqual([cellsOnly.packs_standard, cellsOnly.parts[1].tracked], [100, false], 'an untracked part is left out');
       assert.equal((await c.tool('order_plan', { battery: 'P40', packs: 100 })).not_planned.length, 0);
       await s.admin.post('/api/planner/part/' + parts[1].id, { tracked: true });
-      assert.equal(b.sell_in_lots_of, 10);
       assert.equal(b.parts[1].options[2].general, 'ORPHAN'); assert.equal(b.collection, 'ORPHAN');
 
       const h = await c.tool('item_history', { sku: 'CEL-1' });
@@ -292,7 +291,6 @@ describe('crm', () => {
       assert.deepEqual(spare.map((x) => [x.sku, x.qty]), [['CEL-1', 600]], 'plastic has only 18 spare, under its sale MOQ of 20');
 
       const page = await s.admin.get('/api/planner');
-      assert.equal(page.data.batteries[0].lot, 10);
       assert.equal((await client(s.base).get('/api/export/planner.csv')).status, 401);
       const csv = (await s.admin.get('/api/export/planner.csv')).data;
       assert.match(csv, /Battery,Status,Zoho collection/); assert.match(csv, /ORPHAN/); assert.match(csv, /Sample Energy,145,-3.33/);
@@ -300,6 +298,21 @@ describe('crm', () => {
       const customers = (await s.admin.get('/api/export/customers.csv')).data;
       assert.ok(customers.includes('9811122233,"\'=HYPERLINK(""x"")"'), 'a formula is not run by the spreadsheet');
       assert.ok(customers.includes('"Pune, East"'));
+
+      // a day is kept and can be looked at later; live changes do not alter it
+      const kept = s.app.snapshots.take('2026-12-31');
+      await s.admin.post('/api/planner/battery/' + (await s.admin.get('/api/planner')).data.batteries[0].id + '/details', { name: 'P40 later' });
+      assert.deepEqual((await s.admin.get('/api/snapshots')).data.days.map((d) => d.day), [kept]);
+      assert.equal((await s.admin.get('/api/planner?day=2026-12-31')).data.batteries[0].name, 'P40');
+      assert.equal((await s.admin.get('/api/planner?day=2026-01-01')).status, 404);
+      const then = (await s.admin.get('/api/customers?day=2026-12-31&q=hyper&sort=name')).data.customers;
+      assert.deepEqual(then.map((x) => x.mobile), ['9811122233']);
+      assert.equal((await s.admin.get('/api/customers/9811122233?day=2026-12-31')).data.customer.mobile, '9811122233');
+      assert.equal((await client(s.base).get('/api/planner?day=2026-12-31')).status, 401);
+      const { nextIst, istDay } = require('../lib/snapshots');
+      assert.equal(new Date(nextIst(23, 59, Date.parse('2027-01-02T10:00:00Z'))).toISOString(), '2027-01-02T18:29:00.000Z');
+      assert.equal(istDay(Date.parse('2027-01-02T18:40:00Z')), '2027-01-03');
+      await s.admin.post('/api/planner/battery/' + (await s.admin.get('/api/planner')).data.batteries[0].id + '/details', { name: 'P40' });
 
       await c.tool('save_battery', { name: 'Second' });
       const ids = async () => (await s.admin.get('/api/planner')).data.batteries;

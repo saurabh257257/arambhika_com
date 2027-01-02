@@ -21,14 +21,12 @@ body.wide main { max-width: 1560px; } body.wide .tabs { padding-left: 12px; }
 .cin .big { font-size: 25px; font-weight: 800; line-height: 1; white-space: nowrap; }
 .under { font-size: 11px; color: var(--muted); margin-top: 6px; text-align: center; overflow-wrap: anywhere; }
 .plist { display: grid; gap: 6px; min-width: 0; }
-.lotline { font-size: 12px; background: #eef2ff; color: #3730a3; border-radius: 8px; padding: 6px 10px; font-weight: 600; }
 details.p { border: 1px solid var(--line); border-radius: 10px; background: #f8fafc; } details.p[open] { background: #fff; border-color: #99d5ce; }
 .ph, details.p > summary { display: grid; grid-template-columns: minmax(110px, 1fr) 68px 62px 56px 70px 54px; gap: 6px; align-items: center; }
 .ph { padding: 0 11px; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; } .ph span:not(:first-child) { text-align: right; }
 details.p > summary { padding: 8px 10px; cursor: pointer; list-style: none; } details.p > summary::-webkit-details-marker { display: none; }
 .pn { font-weight: 600; overflow-wrap: anywhere; } .pn::before { content: '▸ '; color: var(--muted); } details.p[open] .pn::before { content: '▾ '; }
-.pq { text-align: right; font-size: 12px; font-weight: 700; } .big1 { background: #3730a3; color: #fff; border-radius: 6px; padding: 1px 6px; }
-.state { font-size: 11px; font-weight: 700; border-radius: 999px; text-align: center; padding: 1px 6px; margin: 0; }
+.pq { text-align: right; font-size: 12px; font-weight: 700; } .state { font-size: 11px; font-weight: 700; border-radius: 999px; text-align: center; padding: 1px 6px; margin: 0; }
 .state.ok { background: #dcfce7; color: #166534; } .state.short { background: #fee2e2; color: var(--bad); } .state.orphan { background: #ffedd5; color: #9a3412; }
 .pbody { padding: 0 8px 8px; }
 .totals { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; background: #eef2ff; border-radius: 8px; padding: 6px 9px; margin-bottom: 8px; }
@@ -76,8 +74,7 @@ main { padding: 10px 10px 40px; gap: 10px; } body.wide main { max-width: 1240px;
 .cin { font-size: 9.5px; gap: 2px; padding: 3px; line-height: 1.2; } .cin .big { font-size: 16px; }
 .under { font-size: 10px; margin-top: 3px; line-height: 1.3; }
 .lbar { flex-direction: column; gap: 4px; margin: 5px 0 0; } .onoff { font-size: 11px; gap: 5px; } .mv { width: 28px; height: 21px; font-size: 9px; }
-.plist { gap: 3px; } .lotline { font-size: 11px; padding: 3px 8px; font-weight: 500; }
-.ph, details.p > summary { grid-template-columns: minmax(96px, 1fr) 62px 56px 40px 62px 46px; gap: 4px; }
+.plist { gap: 3px; } .ph, details.p > summary { grid-template-columns: minmax(96px, 1fr) 62px 56px 40px 62px 46px; gap: 4px; }
 .ph { font-size: 9px; padding: 0 9px; line-height: 1.2; } details.p { border-radius: 7px; } details.p > summary { padding: 3px 8px; font-size: 12px; } .pq { font-size: 11px; font-weight: 600; } .state { font-size: 10px; }
 .result { gap: 5px; } .rbtn { padding: 4px 8px; border-width: 1px; border-radius: 9px; font-size: 11px; gap: 0; } .rbtn b { font-size: 15px; } .rbtn span { font-size: 9.5px; line-height: 1.25; }
 .trade { padding: 10px; border-radius: 12px; top: 92px; max-height: calc(100vh - 102px); } .trade h3 { font-size: 13px; } .trade .muted { font-size: 11px; margin: 4px 0; } .sp, .trow { font-size: 12px; padding: 5px 2px; }

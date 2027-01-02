@@ -333,15 +333,12 @@ function createPlanner(repo) {
   // the options that can be counted: mapped to at least one item, and taken by some customers
   const counted = (b, items) => b.parts.filter((p) => p.tracked).flatMap((p) => p.options.map((o) => ({ p, o, per: p.qty * o.share / 100, g: items.get(o.general), pr: items.get(o.premium) }))).filter((x) => x.per > 0 && (x.g || x.pr));
   const stockOf = (i) => (i ? Math.max(0, i.stock) : 0);
-  const moqOf = (p, items) => Math.max(0, ...p.options.flatMap((o) => [o.general, o.premium]).map((id) => (items.get(id) && items.get(id).sale_moq) || 0));
 
   function figures(b, items) {
     const rows = counted(b, items);
     const packs = (stock) => (rows.length ? Math.min(...rows.map((x) => Math.floor(stock(x) / x.per + 1e-9))) : 0);
     const standard = packs((x) => stockOf(x.g)), premium = packs((x) => stockOf(x.g) + stockOf(x.pr));
     const limit = (n, stock) => { const x = rows.find((r) => Math.floor(stock(r) / r.per + 1e-9) === n); return x ? label(x.p, x.o) : ''; };
-    const lots = b.parts.filter((p) => p.tracked).map((p) => ({ part: p.name, packs: moqOf(p, items) ? Math.ceil(moqOf(p, items) / p.qty - 1e-9) : 0, moq: moqOf(p, items), unit: p.unit, qty: p.qty }));
-    const top = lots.reduce((a, x) => (x.packs > a.packs ? x : a), { packs: 0 });
     // how a premium-first build of the buildable packs draws on stock
     const draws = rows.map((x) => { const need = x.per * premium, fromPremium = Math.min(stockOf(x.pr), need); return { x, premium: fromPremium, general: need - fromPremium }; });
     // A pack count is only given when every tracked part is there for at least one pack
@@ -349,7 +346,7 @@ function createPlanner(repo) {
     const missing = (stock) => wanted.filter((x) => !(x.g || x.pr) || stock(x) < x.per - 1e-9).map((x) => x.name);
     const standard_missing = missing((x) => stockOf(x.g)), premium_missing = missing((x) => stockOf(x.g) + stockOf(x.pr));
     return { shown_standard: wanted.length && !standard_missing.length ? standard : null, shown_premium: wanted.length && !premium_missing.length ? premium : null, standard_missing, premium_missing,
-      standard, premium, lot: Math.max(1, top.packs), lot_set_by: top.packs > 1 ? top : null, standard_limit: limit(standard, (x) => stockOf(x.g)), premium_limit: limit(premium, (x) => stockOf(x.g) + stockOf(x.pr)),
+      standard, premium, standard_limit: limit(standard, (x) => stockOf(x.g)), premium_limit: limit(premium, (x) => stockOf(x.g) + stockOf(x.pr)),
       orphans: b.parts.filter((p) => p.tracked).flatMap((p) => p.options.filter((o) => !items.get(o.general) && !items.get(o.premium)).map((o) => label(p, o))),
       draws, draw_list: draws.map((d) => ({ name: label(d.x.p, d.x.o), unit: d.x.p.unit, premium: up(d.premium, d.x.p.unit), general: up(d.general, d.x.p.unit), has_premium: !!d.x.pr })) };
   }
